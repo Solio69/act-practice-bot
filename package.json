@@ -1,0 +1,20 @@
+{
+  "name": "act-practice-bot",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "deps:install": "deno install --config supabase/functions/telegram-webhook/deno.json --frozen-lockfile",
+    "fmt:check": "deno fmt --check",
+    "lint": "deno lint",
+    "typecheck": "deno check --config supabase/functions/telegram-webhook/deno.json \"supabase/functions/**/*.ts\"",
+    "test": "deno test --config supabase/functions/telegram-webhook/deno.json supabase/functions",
+    "supabase:start": "supabase start",
+    "supabase:stop": "supabase stop"
+  },
+  "devDependencies": {
+    "deno": "2.9.6",
+    "supabase": "2.85.0"
+  }
+}

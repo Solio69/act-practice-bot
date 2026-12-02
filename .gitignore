@@ -6,6 +6,8 @@ supabase/.temp/
 supabase/.branches/
 
 # Local artifacts
+node_modules/
+specs/
 coverage/
 .DS_Store
 Thumbs.db

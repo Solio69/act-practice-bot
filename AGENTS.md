@@ -49,5 +49,5 @@ Spec Kit. Перед правкой кода прочитай [конститу�
 `fix: 001-example-feature`. Pull request и выпуск выполняет пользователь.
 
 <!-- SPECKIT START -->
-Ссылка на текущий план появляется после подготовки первой спеки.
+Текущий план фичи [Зависимости и проект Supabase](specs/001-dev-environment/plan.md).
 <!-- SPECKIT END -->

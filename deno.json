@@ -1,0 +1,14 @@
+{
+  "nodeModulesDir": "none",
+  "fmt": {
+    "include": [
+      "deno.json",
+      "supabase/functions"
+    ]
+  },
+  "lint": {
+    "include": [
+      "supabase/functions"
+    ]
+  }
+}
