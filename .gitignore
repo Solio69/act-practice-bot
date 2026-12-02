@@ -1,0 +1,11 @@
+# Local secrets and Supabase state
+.env
+.env.*
+!.env.example
+supabase/.temp/
+supabase/.branches/
+
+# Local artifacts
+coverage/
+.DS_Store
+Thumbs.db
