@@ -3,12 +3,18 @@
   "fmt": {
     "include": [
       "deno.json",
-      "supabase/functions"
+      "scripts",
+      "src",
+      "supabase/functions",
+      "tests"
     ]
   },
   "lint": {
     "include": [
-      "supabase/functions"
+      "scripts",
+      "src",
+      "supabase/functions",
+      "tests"
     ]
   }
 }

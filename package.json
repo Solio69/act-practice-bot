@@ -2,14 +2,15 @@
   "name": "act-practice-bot",
   "private": true,
   "engines": {
-    "node": ">=20"
+    "node": ">=20.12.0"
   },
   "scripts": {
     "deps:install": "deno install --config supabase/functions/telegram-webhook/deno.json --frozen-lockfile",
     "fmt:check": "deno fmt --check",
     "lint": "deno lint",
-    "typecheck": "deno check --config supabase/functions/telegram-webhook/deno.json \"supabase/functions/**/*.ts\"",
-    "test": "deno test --config supabase/functions/telegram-webhook/deno.json supabase/functions",
+    "typecheck": "deno check --config supabase/functions/telegram-webhook/deno.json \"scripts/**/*.ts\" \"src/**/*.ts\" \"supabase/functions/**/*.ts\" \"tests/**/*.ts\"",
+    "test": "deno test --config supabase/functions/telegram-webhook/deno.json tests/unit",
+    "dev:telegram": "deno run --env-file=.env --allow-read=.env --allow-write=.env --allow-env --allow-run --allow-net scripts/dev-telegram.ts",
     "supabase:start": "supabase start",
     "supabase:stop": "supabase stop"
   },
