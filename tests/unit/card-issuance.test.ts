@@ -3,12 +3,19 @@ import assert from "node:assert/strict";
 import { createCardIssuanceState } from "../../src/lib/supabase/queries/card-issuance.ts";
 import { issuanceAdapterCase } from "../fixtures/card-issuance.ts";
 
-const { apiUrl, serviceKey, userId, deckId, menu, active } =
-  issuanceAdapterCase;
-const { readMenuState, readActiveCard } = createCardIssuanceState(
+const {
   apiUrl,
   serviceKey,
-);
+  userId,
+  updateId,
+  deckId,
+  menu,
+  active,
+  draw,
+  restart,
+} = issuanceAdapterCase;
+const { readMenuState, readActiveCard, drawCard, restartCategory } =
+  createCardIssuanceState(apiUrl, serviceKey);
 
 async function assertRpc<T>(
   expectedRequest: typeof menu.request,
@@ -76,4 +83,71 @@ Deno.test("адаптер отклоняет путь PNG другой коло�
     wrongPath,
     () => assert.rejects(() => readActiveCard(userId, deckId), rejection),
   );
+});
+
+Deno.test("адаптер различает выдачу карты, исчерпание категории и пустую колоду", async () => {
+  const { outcomes } = draw;
+  for (const { category, request, response, result } of outcomes) {
+    const actual = await assertRpc(
+      request,
+      response,
+      () => drawCard(userId, deckId, updateId, category),
+    );
+    assert.deepEqual(actual, result);
+  }
+});
+
+Deno.test("адаптер отклоняет противоречивый статус выдачи и путь PNG чужой колоды", async () => {
+  const {
+    category,
+    request,
+    invalidResponses,
+    randomRequest,
+    invalidRandomResponse,
+    rejection,
+  } = draw;
+  for (const response of invalidResponses) {
+    await assertRpc(
+      request,
+      response,
+      () =>
+        assert.rejects(
+          () => drawCard(userId, deckId, updateId, category),
+          rejection,
+        ),
+    );
+  }
+  await assertRpc(
+    randomRequest,
+    invalidRandomResponse,
+    () =>
+      assert.rejects(() => drawCard(userId, deckId, updateId, null), rejection),
+  );
+});
+
+Deno.test("адаптер перезапускает указанную категорию и различает восстановление и пропуск", async () => {
+  const { category, request, outcomes } = restart;
+  for (const response of outcomes) {
+    const actual = await assertRpc(
+      request,
+      response,
+      () => restartCategory(userId, deckId, updateId, category),
+    );
+    assert.equal(actual, response);
+  }
+});
+
+Deno.test("адаптер отклоняет невалидное число восстановленных карт", async () => {
+  const { category, request, invalidResponses, rejection } = restart;
+  for (const response of invalidResponses) {
+    await assertRpc(
+      request,
+      response,
+      () =>
+        assert.rejects(
+          () => restartCategory(userId, deckId, updateId, category),
+          rejection,
+        ),
+    );
+  }
 });

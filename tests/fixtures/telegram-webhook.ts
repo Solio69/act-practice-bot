@@ -486,6 +486,132 @@ export const activeDeliveryFailures = [
     attempts: 2,
   },
 ];
+
+const restartAction = "menu:restart:openness";
+const restartButton = {
+  text: "🔄 Начать категорию заново",
+  callback_data: restartAction,
+};
+const restartKeyboard = {
+  inline_keyboard: [[restartButton], ...cardReplyMarkup.inline_keyboard],
+};
+const restartMenuExpectations = [
+  {
+    counts: { openness: 0, awareness: 7, engagement: 8 },
+    confirmation: "В ней снова 8 карт.",
+    totalLabel: "🎲 Случайная карта · 23",
+    awarenessLabel: "🔵 Замечание · 7",
+    menu: menuReplies.testMainMenu,
+  },
+  {
+    counts: { openness: 0, awareness: 18, engagement: 15 },
+    confirmation: "В ней снова 21 карта.",
+    totalLabel: "🎲 Случайная карта · 54",
+    awarenessLabel: "🔵 Осознанность · 18",
+    menu: menuReplies.originalMainMenu,
+  },
+] as const;
+const restartUpdateId = 50;
+export const categoryRestartCases = deckDrawCases.map(({ deckId }, index) => {
+  const first = index * drawButtons.length;
+  const random = drawCases[first];
+  const selected = drawCases[first + 1];
+  const { config, card, photo, draw, update } = selected;
+  const { userId } = draw;
+  const { category, storage_path: path } = card;
+  const { callback_query: selectedCallback } = update;
+  const { caption } = photo;
+  const { counts, confirmation, totalLabel, awarenessLabel, menu } =
+    restartMenuExpectations[index];
+  const { replyMarkup: { inline_keyboard: [, categoryButtons] } } = menu;
+  const [opennessButton, awarenessButton, engagementButton] = categoryButtons;
+  const updateId = restartUpdateId + index;
+  const size = initialRemaining[deckId].openness;
+  const notice = `Все карты категории «${caption}» получены.`;
+  return {
+    title: `последняя карта категории и нулевой выбор в колоде ${deckId}`,
+    restartTitle:
+      `перезапуск категории и меню с полным вектором колоды ${deckId}`,
+    drawConfig: {
+      ...config,
+      issuedCard: card,
+      exhaustedCategory: category,
+    },
+    restartConfig: {
+      ...config,
+      activeCard: card,
+      remaining: counts,
+      restoredCount: size,
+    },
+    randomUpdate: random.update,
+    selectedUpdate: update,
+    draws: [random.draw, selected.draw],
+    path,
+    cardPhoto: {
+      ...photo,
+      caption: `${caption}\n\n${notice}`,
+      replyMarkup: restartKeyboard,
+    },
+    notice: { chatId: userId, text: notice, replyMarkup: restartKeyboard },
+    restart: {
+      update_id: updateId,
+      callback_query: { ...selectedCallback, data: restartAction },
+    },
+    back: {
+      update_id: updateId + deckDrawCases.length,
+      callback_query: { ...selectedCallback, data: back },
+    },
+    request: { userId, deckId, updateId, category },
+    confirmed: {
+      chatId: userId,
+      text: `Категория «${caption}» начата заново.\n${confirmation}`,
+      replyMarkup: cardReplyMarkup,
+    },
+    menu: {
+      chatId: userId,
+      ...menu,
+      replyMarkup: {
+        inline_keyboard: [
+          [{ text: totalLabel, callback_data: drawRandom }],
+          [
+            opennessButton,
+            { ...awarenessButton, text: awarenessLabel },
+            engagementButton,
+          ],
+          [activeCardButton],
+        ],
+      },
+    },
+  };
+});
+
+const [testRestartCase, ownerRestartCase] = categoryRestartCases;
+const { restart: ownerRestart } = ownerRestartCase;
+const { callback_query: restartCallback } = ownerRestart;
+const invalidRestartAction = "menu:restart:unknown";
+export const categoryRestartFailures = {
+  expectedRequest: { ...ownerRestartCase.request, deckId: testDeckId },
+  stale: ownerRestart,
+  rejected: [
+    {
+      ...ownerRestart,
+      callback_query: { ...restartCallback, data: invalidRestartAction },
+    },
+    {
+      ...ownerRestart,
+      callback_query: {
+        ...restartCallback,
+        message: { chat: { id: groupId, type: groupChatType } },
+      },
+    },
+  ],
+  unavailable: { isRestartAvailable: false },
+  firstSendFailure: {
+    ...testRestartCase.restartConfig,
+    isFirstSendAvailable: false,
+  },
+};
+
 export function post(update: unknown, token = testWebhookSecret) {
   return new Request(webhookUrl, {
     method: POST,

@@ -19,6 +19,8 @@ import {
   callbackError,
   callbackUnavailable,
   callbackUpdates,
+  categoryRestartCases,
+  categoryRestartFailures,
   currentMenuCase,
   databaseError,
   databaseOnly,
@@ -121,10 +123,12 @@ function setup(
   {
     isDatabaseReady = true,
     isSendAvailable = true,
+    isFirstSendAvailable = true,
     isCallbackAvailable = true,
     isFirstEditAvailable = true,
     isRemainingAvailable = true,
     isDrawAvailable = true,
+    isRestartAvailable = true,
     isActiveReadAvailable = true,
     isFirstImageAvailable = true,
     isFirstPhotoAvailable = true,
@@ -134,13 +138,17 @@ function setup(
     issuedCard = sampleDraw.card,
     activeCard = null,
     subsequentCard = issuedCard,
+    exhaustedCategory = null,
+    restoredCount = null,
   }: {
     isDatabaseReady?: boolean;
     isSendAvailable?: boolean;
+    isFirstSendAvailable?: boolean;
     isCallbackAvailable?: boolean;
     isFirstEditAvailable?: boolean;
     isRemainingAvailable?: boolean;
     isDrawAvailable?: boolean;
+    isRestartAvailable?: boolean;
     isActiveReadAvailable?: boolean;
     isFirstImageAvailable?: boolean;
     isFirstPhotoAvailable?: boolean;
@@ -150,6 +158,8 @@ function setup(
     issuedCard?: IssuedCard | null;
     activeCard?: IssuedCard | null;
     subsequentCard?: IssuedCard | null;
+    exhaustedCategory?: CardCategory | null;
+    restoredCount?: number | null;
   } = {},
 ) {
   const calls: string[] = [];
@@ -162,18 +172,21 @@ function setup(
   const activeCardReads: MenuEntry[] = [];
   const draws:
     (MenuEntry & { updateId: number; category: CardCategory | null })[] = [];
+  const categoryRestarts:
+    (MenuEntry & { updateId: number; category: CardCategory })[] = [];
   const imageReads: string[] = [];
   const photos: (CardPhoto & { chatId: number })[] = [];
   const callbackAnswers: { queryId: string; text?: string }[] = [];
   const firstUpdates = new Map<number, number>();
   let currentStartVersion = startVersion;
   let currentActiveCard = activeCard;
+  let currentRemaining = remaining;
   const issuanceDependencies = {
     readMenuState: (userId: number, deckId: DeckId) => {
       remainingReads.push({ userId, deckId });
       return isRemainingAvailable
         ? Promise.resolve({
-          remaining: remaining ?? initialRemaining[deckId],
+          remaining: currentRemaining ?? initialRemaining[deckId],
           isActiveCardAvailable: currentActiveCard !== null,
         })
         : Promise.reject(new Error(databaseError));
@@ -194,7 +207,22 @@ function setup(
       draws.push({ userId, deckId, updateId, category });
       if (!isDrawAvailable) return Promise.reject(new Error(databaseError));
       if (card !== null) currentActiveCard = card;
-      return Promise.resolve(card);
+      return Promise.resolve({ card, exhaustedCategory });
+    },
+    restartCategory: (
+      userId: number,
+      deckId: DeckId,
+      updateId: number,
+      category: CardCategory,
+    ) => {
+      categoryRestarts.push({ userId, deckId, updateId, category });
+      if (!isRestartAvailable) return Promise.reject(new Error(databaseError));
+      if (restoredCount === null) return Promise.resolve(null);
+      currentRemaining = {
+        ...(currentRemaining ?? initialRemaining[deckId]),
+        [category]: restoredCount,
+      };
+      return Promise.resolve(restoredCount);
     },
     readCardImage: (path: string) => {
       imageReads.push(path);
@@ -247,7 +275,9 @@ function setup(
     sendMessage: (chatId, message) => {
       calls.push(send);
       messages.push({ ...message, chatId });
-      return isSendAvailable
+      const isAvailable = isSendAvailable &&
+        (isFirstSendAvailable || messages.length > 1);
+      return isAvailable
         ? Promise.resolve()
         : Promise.reject(new Error(sendError));
     },
@@ -271,6 +301,7 @@ function setup(
     remainingReads,
     activeCardReads,
     draws,
+    categoryRestarts,
     imageReads,
     photos,
   };
@@ -472,6 +503,95 @@ Deno.test("пустой выбор и старая кнопка только п�
   assert.deepEqual(imageReads, []);
   assert.deepEqual(messages, []);
   assert.deepEqual(photos, []);
+});
+
+for (const restartCase of categoryRestartCases) {
+  const { title, restartTitle } = restartCase;
+  Deno.test(title, async () => {
+    const {
+      drawConfig,
+      randomUpdate,
+      selectedUpdate,
+      draws: expectedDraws,
+      path,
+      cardPhoto,
+      notice,
+    } = restartCase;
+    const last = setup(drawConfig);
+    assert.equal((await last.handle(post(randomUpdate))).status, ok);
+    assert.equal((await last.handle(post(selectedUpdate))).status, ok);
+    assert.deepEqual(last.draws, expectedDraws);
+    assert.deepEqual(last.imageReads, [path, path]);
+    assert.deepEqual(last.photos, [cardPhoto, cardPhoto]);
+    assert.deepEqual(last.messages, []);
+
+    const empty = setup({ ...drawConfig, ...emptyDraw });
+    assert.equal((await empty.handle(post(selectedUpdate))).status, ok);
+    assert.deepEqual(empty.messages, [notice]);
+    assert.deepEqual(empty.imageReads, []);
+    assert.deepEqual(empty.categoryRestarts, []);
+
+    const fullyEmpty = setup(emptyDraw);
+    assert.equal((await fullyEmpty.handle(post(selectedUpdate))).status, ok);
+    assert.deepEqual(fullyEmpty.messages, []);
+    assert.deepEqual(fullyEmpty.photos, []);
+  });
+
+  Deno.test(restartTitle, async () => {
+    const { restartConfig, restart, request, back, confirmed, menu } =
+      restartCase;
+    const {
+      handle,
+      categoryRestarts,
+      draws,
+      imageReads,
+      messages,
+      photos,
+      edits,
+    } = setup(restartConfig);
+    assert.equal((await handle(post(restart))).status, ok);
+    assert.equal((await handle(post(back))).status, ok);
+    assert.deepEqual(categoryRestarts, [request]);
+    assert.deepEqual(messages, [confirmed, menu]);
+    assert.deepEqual(draws, []);
+    assert.deepEqual(imageReads, []);
+    assert.deepEqual(photos, []);
+    assert.deepEqual(edits, []);
+  });
+}
+
+Deno.test("старая кнопка перезапуска проверяет текущую колоду, группа и неизвестная категория её не вызывают", async () => {
+  const { rejected, stale, expectedRequest } = categoryRestartFailures;
+  const { handle, categoryRestarts, messages, draws } = setup();
+  for (const update of rejected) {
+    assert.equal((await handle(post(update))).status, ok);
+  }
+  assert.deepEqual(categoryRestarts, []);
+  assert.equal((await handle(post(stale))).status, ok);
+  assert.deepEqual(categoryRestarts, [expectedRequest]);
+  assert.deepEqual(messages, []);
+  assert.deepEqual(draws, []);
+});
+
+Deno.test("ошибка записи перезапуска категории возвращает 503 без сообщения", async () => {
+  const [{ restart, request }] = categoryRestartCases;
+  const { unavailable } = categoryRestartFailures;
+  const { handle, categoryRestarts, messages, photos } = setup(unavailable);
+  assert.equal((await handle(post(restart))).status, serviceUnavailable);
+  assert.deepEqual(categoryRestarts, [request]);
+  assert.deepEqual(messages, []);
+  assert.deepEqual(photos, []);
+});
+
+Deno.test("после отказа Telegram повтор перезапуска использует то же событие и подтверждение", async () => {
+  const [{ restart, request, confirmed }] = categoryRestartCases;
+  const { firstSendFailure } = categoryRestartFailures;
+  const { handle, categoryRestarts, messages, draws } = setup(firstSendFailure);
+  assert.equal((await handle(post(restart))).status, badGateway);
+  assert.equal((await handle(post(restart))).status, ok);
+  assert.deepEqual(categoryRestarts, [request, request]);
+  assert.deepEqual(messages, [confirmed, confirmed]);
+  assert.deepEqual(draws, []);
 });
 
 Deno.test("ошибка подтверждения нажатия не мешает выдать карту", async () => {

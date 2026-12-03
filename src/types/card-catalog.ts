@@ -21,6 +21,11 @@ export type IssuedCard = Pick<
   "deck_id" | "id" | "category" | "storage_path"
 >;
 
+export interface CardDrawResult {
+  card: IssuedCard | null;
+  exhaustedCategory: CardCategory | null;
+}
+
 export type CardRemaining = Readonly<Record<CardCategory, number>>;
 
 export interface CardMenuState {

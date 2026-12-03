@@ -25,6 +25,14 @@ const { RESET_CONFIRM } = MENU_CALLBACK;
 const { DRAW_RANDOM, DRAW_OPENNESS, DRAW_AWARENESS, DRAW_ENGAGEMENT } =
   MENU_CALLBACK;
 export const MENU_RESET_CONFIRM_PREFIX = `${RESET_CONFIRM}:` as const;
+export const MENU_RESTART_CATEGORY_PREFIX = "menu:restart:";
+export const MENU_RESTART_CATEGORY_ACTIONS: ReadonlyMap<string, CardCategory> =
+  new Map(
+    Object.values(CARD_CATEGORY).map((category) => [
+      `${MENU_RESTART_CATEGORY_PREFIX}${category}`,
+      category,
+    ]),
+  );
 export const MENU_ENTRY_VERSION_PATTERN =
   /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 
@@ -39,6 +47,12 @@ export const MENU_LAYOUT = {
 const { lineBreak } = MENU_LAYOUT;
 const menuTitle = "Карты ACT";
 const activeCard = "🃏 Активная карта";
+
+export const MENU_CARD_COUNT_RULES = new Intl.PluralRules("ru");
+export const MENU_CARD_COUNT_FORMS = new Map<Intl.LDMLPluralRule, string>([
+  ["one", "карта"],
+  ["few", "карты"],
+]);
 
 export const MENU_COPY = {
   intro: [
@@ -56,6 +70,13 @@ export const MENU_COPY = {
   resetConfirmed: "Прогресс сброшен.",
   randomCard: "🎲 Случайная карта",
   activeCard,
+  restartCategory: "🔄 Начать категорию заново",
+  categoryExhausted: (name: string) =>
+    `Все карты категории «${name}» получены.`,
+  categoryRestarted: (name: string) => `Категория «${name}» начата заново.`,
+  categoryStockRestored: (count: number, word: string) =>
+    `В ней снова ${count} ${word}.`,
+  cardCountDefaultForm: "карт",
   returnToMain: "🏠 Главное меню",
   unknownCategory: "Категория карты отсутствует в настройках меню.",
   aboutActTitle: "Что такое ACT",
@@ -108,6 +129,11 @@ export const MENU_CATEGORIES = [
     },
   },
 ] as const;
+
+export const MENU_CATEGORIES_BY_ID: ReadonlyMap<
+  CardCategory,
+  (typeof MENU_CATEGORIES)[number]
+> = new Map(MENU_CATEGORIES.map((entry) => [entry.category, entry]));
 
 export const MENU_DRAW_ACTIONS: ReadonlyMap<string, CardCategory | null> =
   new Map<string, CardCategory | null>([

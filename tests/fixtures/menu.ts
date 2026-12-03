@@ -135,6 +135,7 @@ const testHelpMenu = {
 
 export const menuReplies = {
   mainMenu,
+  originalMainMenu,
   testMainMenu,
   originalOnboarding,
   testOnboarding,

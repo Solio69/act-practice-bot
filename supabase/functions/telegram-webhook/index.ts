@@ -23,11 +23,16 @@ const { registerStart, readStartVersion, resetStart } = createMenuState(
   supabaseUrl,
   supabaseKey,
 );
-const { readMenuState, readActiveCard, drawCard, readCardImage } =
-  createCardIssuanceState(
-    supabaseUrl,
-    supabaseKey,
-  );
+const {
+  readMenuState,
+  readActiveCard,
+  drawCard,
+  restartCategory,
+  readCardImage,
+} = createCardIssuanceState(
+  supabaseUrl,
+  supabaseKey,
+);
 const { sendMessage, editMessage, answerCallback, sendCardPhoto } =
   createTelegramBotApi(requiredEnv(BOT_TOKEN));
 
@@ -40,6 +45,7 @@ Deno.serve(createWebhookHandler({
   readMenuState,
   readActiveCard,
   drawCard,
+  restartCategory,
   readCardImage,
   sendCardPhoto,
   sendMessage,

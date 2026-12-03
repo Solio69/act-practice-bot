@@ -10,9 +10,12 @@ import {
 import {
   type CardPhoto,
   type MenuMessage,
+  readCategoryRestart,
   readDrawCategory,
   readResetAction,
   renderCardPhoto,
+  renderCategoryRestartOffer,
+  renderCategoryRestartResult,
   renderMenu,
   renderResetPrompt,
   renderResetResult,
@@ -20,6 +23,7 @@ import {
 } from "../services/menu.ts";
 import type {
   CardCategory,
+  CardDrawResult,
   CardMenuState,
   IssuedCard,
 } from "../types/card-catalog.ts";
@@ -84,7 +88,13 @@ export interface WebhookDependencies {
     deckId: DeckId,
     updateId: number,
     category: CardCategory | null,
-  ) => Promise<IssuedCard | null>;
+  ) => Promise<CardDrawResult>;
+  restartCategory: (
+    userId: number,
+    deckId: DeckId,
+    updateId: number,
+    category: CardCategory,
+  ) => Promise<number | null>;
   readCardImage: (path: string) => Promise<Blob>;
   sendCardPhoto: (chatId: number, photo: CardPhoto) => Promise<void>;
   sendMessage: (chatId: number, message: MenuMessage) => Promise<void>;
@@ -110,6 +120,7 @@ export function createWebhookHandler(
     readMenuState,
     readActiveCard,
     drawCard,
+    restartCategory,
     readCardImage,
     sendCardPhoto,
     sendMessage,
@@ -202,16 +213,48 @@ export function createWebhookHandler(
   function respondWithCard(
     { userId, queryId }: MenuCallbackEvent,
     deckId: DeckId,
-    loadCard: () => Promise<IssuedCard | null>,
+    loadCard: () => Promise<CardDrawResult>,
   ): Promise<Response> {
     return respondWithCallbackAnswer(queryId, async () => {
-      const card = await loadCard().catch(() => undefined);
-      if (card === undefined) return respond(SERVICE_UNAVAILABLE);
-      if (card === null) return respond(OK);
+      const result = await loadCard().catch(() => undefined);
+      if (result === undefined) return respond(SERVICE_UNAVAILABLE);
+      const { card, exhaustedCategory } = result;
+      const isCardMissing = card === null;
+      const isExhaustedChoice = isCardMissing && exhaustedCategory !== null;
+      if (isExhaustedChoice) {
+        await sendMessage(
+          userId,
+          renderCategoryRestartOffer(deckId, exhaustedCategory),
+        );
+      }
+      if (isCardMissing) return respond(OK);
       const { deck_id: cardDeck, category, storage_path: path } = card;
       if (cardDeck !== deckId) return respond(SERVICE_UNAVAILABLE);
       const photo = await readCardImage(path);
-      await sendCardPhoto(userId, renderCardPhoto(deckId, category, photo));
+      const isRestartAvailable = exhaustedCategory === category;
+      await sendCardPhoto(
+        userId,
+        renderCardPhoto(deckId, category, photo, isRestartAvailable),
+      );
+      return respond(OK);
+    });
+  }
+
+  function respondToCategoryRestart(
+    { userId, queryId }: MenuCallbackEvent,
+    deckId: DeckId,
+    updateId: number,
+    category: CardCategory,
+  ): Promise<Response> {
+    return respondWithCallbackAnswer(queryId, async () => {
+      const count = await restartCategory(userId, deckId, updateId, category)
+        .catch(() => undefined);
+      if (count === undefined) return respond(SERVICE_UNAVAILABLE);
+      if (count === null) return respond(OK);
+      await sendMessage(
+        userId,
+        renderCategoryRestartResult(deckId, category, count),
+      );
       return respond(OK);
     });
   }
@@ -240,7 +283,19 @@ export function createWebhookHandler(
       return await respondWithCard(
         event,
         deckId,
-        () => readActiveCard(userId, deckId),
+        async () => ({
+          card: await readActiveCard(userId, deckId),
+          exhaustedCategory: null,
+        }),
+      );
+    }
+    const categoryToRestart = readCategoryRestart(action);
+    if (categoryToRestart !== undefined) {
+      return await respondToCategoryRestart(
+        event,
+        deckId,
+        updateId,
+        categoryToRestart,
       );
     }
     if (action !== BACK) {
