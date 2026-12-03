@@ -1,4 +1,5 @@
 import { HELP_COMMAND } from "../telegram/protocol.ts";
+import { CARD_CATEGORY, type CardCategory } from "../types/card-catalog.ts";
 import { DECK_ID } from "../types/deck.ts";
 
 export const MENU_SCREEN = {
@@ -18,6 +19,7 @@ export const MENU_CALLBACK = {
 } as const;
 
 const { ORIGINAL, TEST } = DECK_ID;
+const { OPENNESS, AWARENESS, ENGAGEMENT } = CARD_CATEGORY;
 const { RESET_CONFIRM } = MENU_CALLBACK;
 const { DRAW_RANDOM, DRAW_OPENNESS, DRAW_AWARENESS, DRAW_ENGAGEMENT } =
   MENU_CALLBACK;
@@ -52,6 +54,7 @@ export const MENU_COPY = {
   resetConfirmed: "Прогресс сброшен.",
   randomCard: "🎲 Случайная карта",
   returnToMain: "🏠 Главное меню",
+  unknownCategory: "Категория карты отсутствует в настройках меню.",
   aboutActTitle: "Что такое ACT",
   aboutActNamePrefix: "Полное название ",
   aboutActFullName: "ACT (Acceptance and Commitment Therapy)",
@@ -69,6 +72,7 @@ const awarenessCircle = "🔵";
 
 export const MENU_CATEGORIES = [
   {
+    category: OPENNESS,
     callback: DRAW_OPENNESS,
     question: "«Как я отношусь к себе, когда мне трудно?»",
     description:
@@ -79,6 +83,7 @@ export const MENU_CATEGORIES = [
     },
   },
   {
+    category: AWARENESS,
     callback: DRAW_AWARENESS,
     question: "«Что я обычно делаю в такие моменты?»",
     description:
@@ -89,6 +94,7 @@ export const MENU_CATEGORIES = [
     },
   },
   {
+    category: ENGAGEMENT,
     callback: DRAW_ENGAGEMENT,
     question: "«Что мне важно и как это проявляется в моих поступках?»",
     description:
@@ -100,7 +106,10 @@ export const MENU_CATEGORIES = [
   },
 ] as const;
 
-export const MENU_DRAW_CALLBACKS: ReadonlySet<string> = new Set([
-  DRAW_RANDOM,
-  ...MENU_CATEGORIES.map(({ callback }) => callback),
-]);
+export const MENU_DRAW_ACTIONS: ReadonlyMap<string, CardCategory | null> =
+  new Map<string, CardCategory | null>([
+    [DRAW_RANDOM, null],
+    ...MENU_CATEGORIES.map(({ callback, category }) =>
+      [callback, category] as const
+    ),
+  ]);

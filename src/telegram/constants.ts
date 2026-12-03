@@ -8,7 +8,6 @@ export const BOT_API_MESSAGE_NOT_MODIFIED_PREFIX =
   "Bad Request: message is not modified";
 
 export const TELEGRAM_COPY = {
-  drawUnavailable: "Выдача карт пока недоступна.",
   staleReset:
     `Этот запрос на сброс устарел. Отправьте ${RESET_COMMAND} ещё раз.`,
   requestRejected: "Telegram Bot API rejected the request",

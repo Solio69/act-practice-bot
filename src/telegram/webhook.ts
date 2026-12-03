@@ -5,18 +5,24 @@ import { isRecord, isSafeInteger } from "../lib/validation.ts";
 import {
   MENU_CALLBACK,
   MENU_COPY,
-  MENU_DRAW_CALLBACKS,
   MENU_SCREEN,
 } from "../services/menu.constants.ts";
 import {
+  type CardPhoto,
   type MenuMessage,
-  type MenuScreen,
+  readDrawCategory,
   readResetAction,
+  renderCardPhoto,
   renderMenu,
   renderResetPrompt,
   renderResetResult,
   resolveDeck,
 } from "../services/menu.ts";
+import type {
+  CardCategory,
+  CardRemaining,
+  IssuedCard,
+} from "../types/card-catalog.ts";
 import type { DeckId } from "../types/deck.ts";
 import { EMPTY_STRING, TELEGRAM_COPY } from "./constants.ts";
 import {
@@ -24,7 +30,6 @@ import {
   HELP_COMMAND,
   MESSAGE_UPDATE_TYPE,
   RESET_COMMAND,
-  START_COMMAND,
   WEBHOOK_SECRET_HEADER,
 } from "./protocol.ts";
 import { readMenuEvent } from "./updates.ts";
@@ -41,8 +46,19 @@ const {
 const { BACK, RESET_CONFIRM } = MENU_CALLBACK;
 const { resetPrompt } = MENU_COPY;
 const { INTRO, MAIN, HELP } = MENU_SCREEN;
-const { drawUnavailable, staleReset } = TELEGRAM_COPY;
+const { staleReset } = TELEGRAM_COPY;
 const encoder = new TextEncoder();
+
+type MenuEvent = NonNullable<ReturnType<typeof readMenuEvent>>;
+type MenuMessageEvent = Extract<
+  MenuEvent,
+  { type: typeof MESSAGE_UPDATE_TYPE }
+>;
+type MenuCallbackEvent = Extract<
+  MenuEvent,
+  { type: typeof CALLBACK_QUERY_UPDATE_TYPE }
+>;
+type ResetAction = NonNullable<ReturnType<typeof readResetAction>>;
 
 export interface WebhookDependencies {
   secret: string;
@@ -58,6 +74,15 @@ export interface WebhookDependencies {
     deckId: DeckId,
     entryVersion: string,
   ) => Promise<boolean>;
+  readRemaining: (userId: number, deckId: DeckId) => Promise<CardRemaining>;
+  drawCard: (
+    userId: number,
+    deckId: DeckId,
+    updateId: number,
+    category: CardCategory | null,
+  ) => Promise<IssuedCard | null>;
+  readCardImage: (path: string) => Promise<Blob>;
+  sendCardPhoto: (chatId: number, photo: CardPhoto) => Promise<void>;
   sendMessage: (chatId: number, message: MenuMessage) => Promise<void>;
   editMessage: (
     chatId: number,
@@ -78,6 +103,10 @@ export function createWebhookHandler(
     registerStart,
     readStartVersion,
     resetStart,
+    readRemaining,
+    drawCard,
+    readCardImage,
+    sendCardPhoto,
     sendMessage,
     editMessage,
     answerCallback,
@@ -85,6 +114,21 @@ export function createWebhookHandler(
 ) {
   const expectedSecret = encoder.encode(secret);
   const { length: expectedSecretLength } = expectedSecret;
+  const readMenuRemaining = (userId: number, deckId: DeckId) =>
+    readRemaining(userId, deckId).catch(() => undefined);
+
+  async function respondWithCallbackAnswer(
+    queryId: string,
+    respondToAction: () => Promise<Response>,
+    text?: string,
+  ): Promise<Response> {
+    const acknowledgment = answerCallback(queryId, text).catch(() => undefined);
+    try {
+      return await respondToAction();
+    } finally {
+      await acknowledgment;
+    }
+  }
 
   async function confirmReset(
     userId: number,
@@ -96,6 +140,106 @@ export function createWebhookHandler(
     if (isEntryDeleted) return true;
     const currentVersion = await readStartVersion(userId, deckId);
     return currentVersion === null;
+  }
+
+  async function respondToMessage(
+    { userId, command }: MenuMessageEvent,
+    deckId: DeckId,
+    updateId: number,
+  ): Promise<Response> {
+    if (command === HELP_COMMAND) {
+      await sendMessage(userId, renderMenu(deckId, HELP));
+      return respond(OK);
+    }
+
+    if (command === RESET_COMMAND) {
+      const entryVersion = await readStartVersion(userId, deckId)
+        .catch(() => undefined);
+      if (entryVersion === undefined) return respond(SERVICE_UNAVAILABLE);
+      await sendMessage(userId, renderResetPrompt(entryVersion));
+      return respond(OK);
+    }
+
+    const remaining = await readMenuRemaining(userId, deckId);
+    if (remaining === undefined) return respond(SERVICE_UNAVAILABLE);
+    const isFirstStart = await registerStart(userId, deckId, updateId)
+      .catch(() => undefined);
+    if (isFirstStart === undefined) return respond(SERVICE_UNAVAILABLE);
+    const screen = isFirstStart ? INTRO : MAIN;
+    await sendMessage(userId, renderMenu(deckId, screen, remaining));
+    return respond(OK);
+  }
+
+  async function respondToReset(
+    { userId, queryId }: MenuCallbackEvent,
+    deckId: DeckId,
+    messageId: number,
+    { type: resetType, entryVersion }: ResetAction,
+  ): Promise<Response> {
+    const isConfirmed = resetType === RESET_CONFIRM;
+    const isResetComplete = isConfirmed
+      ? await confirmReset(userId, deckId, entryVersion).catch(() => undefined)
+      : true;
+    const isStale = isResetComplete === false;
+    return respondWithCallbackAnswer(queryId, async () => {
+      if (!isResetComplete) return respond(isStale ? OK : SERVICE_UNAVAILABLE);
+      const remaining = await readMenuRemaining(userId, deckId);
+      if (remaining === undefined) return respond(SERVICE_UNAVAILABLE);
+      await editMessage(
+        userId,
+        messageId,
+        renderResetResult(deckId, isConfirmed, remaining),
+      );
+      return respond(OK);
+    }, isStale ? staleReset : undefined);
+  }
+
+  function respondToDraw(
+    { userId, queryId }: MenuCallbackEvent,
+    deckId: DeckId,
+    updateId: number,
+    selection: CardCategory | null,
+  ): Promise<Response> {
+    return respondWithCallbackAnswer(queryId, async () => {
+      const card = await drawCard(userId, deckId, updateId, selection)
+        .catch(() => undefined);
+      if (card === undefined) return respond(SERVICE_UNAVAILABLE);
+      if (card === null) return respond(OK);
+      const { deck_id: cardDeck, category, storage_path: path } = card;
+      if (cardDeck !== deckId) return respond(SERVICE_UNAVAILABLE);
+      const photo = await readCardImage(path);
+      await sendCardPhoto(userId, renderCardPhoto(deckId, category, photo));
+      return respond(OK);
+    });
+  }
+
+  async function respondToCallback(
+    event: MenuCallbackEvent,
+    deckId: DeckId,
+    updateId: number,
+  ): Promise<Response> {
+    const { userId, queryId, action, messageId, messageText } = event;
+    const resetAction = readResetAction(action);
+    const isResetPrompt = messageId !== undefined &&
+      messageText === resetPrompt;
+    if (resetAction && isResetPrompt) {
+      return await respondToReset(event, deckId, messageId, resetAction);
+    }
+    const selection = readDrawCategory(action);
+    if (selection !== undefined) {
+      return await respondToDraw(event, deckId, updateId, selection);
+    }
+    if (action !== BACK) {
+      await answerCallback(queryId);
+      return respond(OK);
+    }
+
+    return respondWithCallbackAnswer(queryId, async () => {
+      const remaining = await readMenuRemaining(userId, deckId);
+      if (remaining === undefined) return respond(SERVICE_UNAVAILABLE);
+      await sendMessage(userId, renderMenu(deckId, MAIN, remaining));
+      return respond(OK);
+    });
   }
 
   return async (request: Request): Promise<Response> => {
@@ -122,76 +266,10 @@ export function createWebhookHandler(
 
     const { userId, type } = event;
     const deckId = resolveDeck(userId, ownerId);
-    let screen: MenuScreen = MAIN;
-    let message: MenuMessage | undefined;
-    if (type === MESSAGE_UPDATE_TYPE) {
-      const { command } = event;
-      if (command === HELP_COMMAND) screen = HELP;
-      if (command === START_COMMAND) {
-        const isFirstStart = await registerStart(userId, deckId, updateId)
-          .catch(() => undefined);
-        if (isFirstStart === undefined) return respond(SERVICE_UNAVAILABLE);
-        screen = isFirstStart ? INTRO : MAIN;
-      }
-      if (command === RESET_COMMAND) {
-        const entryVersion = await readStartVersion(userId, deckId)
-          .catch(() => undefined);
-        if (entryVersion === undefined) return respond(SERVICE_UNAVAILABLE);
-        message = renderResetPrompt(entryVersion);
-      }
-    }
-
     try {
-      let confirmation: Promise<void> | undefined;
-      if (type === CALLBACK_QUERY_UPDATE_TYPE) {
-        const { queryId, action, messageId, messageText } = event;
-        const resetAction = readResetAction(action);
-        const isResetPrompt = messageId !== undefined &&
-          messageText === resetPrompt;
-        if (resetAction && isResetPrompt) {
-          const { type: resetType, entryVersion } = resetAction;
-          const isConfirmed = resetType === RESET_CONFIRM;
-          const isResetComplete = isConfirmed
-            ? await confirmReset(userId, deckId, entryVersion)
-              .catch(() => undefined)
-            : true;
-          const isStale = isResetComplete === false;
-          const resetAnswer = answerCallback(
-            queryId,
-            isStale ? staleReset : undefined,
-          )
-            .catch(() => undefined);
-          if (!isResetComplete) {
-            await resetAnswer;
-            return respond(isStale ? OK : SERVICE_UNAVAILABLE);
-          }
-          await Promise.all([
-            editMessage(
-              userId,
-              messageId,
-              renderResetResult(deckId, isConfirmed),
-            ),
-            resetAnswer,
-          ]);
-          return respond(OK);
-        }
-        const isDrawAction = action !== undefined &&
-          MENU_DRAW_CALLBACKS.has(action);
-        const answer = answerCallback(
-          queryId,
-          isDrawAction ? drawUnavailable : undefined,
-        );
-        if (action !== BACK) {
-          await answer;
-          return respond(OK);
-        }
-        confirmation = answer.catch(() => undefined);
-      }
-      await Promise.all([
-        sendMessage(userId, message ?? renderMenu(deckId, screen)),
-        confirmation,
-      ]);
-      return respond(OK);
+      return type === MESSAGE_UPDATE_TYPE
+        ? await respondToMessage(event, deckId, updateId)
+        : await respondToCallback(event, deckId, updateId);
     } catch {
       return respond(BAD_GATEWAY);
     }

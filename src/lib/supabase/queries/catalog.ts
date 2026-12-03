@@ -1,4 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import type { CardCatalogEntry } from "../../../types/card-catalog.ts";
 import { REJECT_REDIRECTS } from "../../http.ts";
@@ -46,7 +46,7 @@ export function getLocalCatalogApiOrigin(apiUrl: string): string {
   return origin;
 }
 
-const fetchLocalCatalog: typeof fetch = (target, options) => {
+const fetchCatalog: typeof fetch = (target, options) => {
   const timeout = AbortSignal.timeout(CATALOG_REQUEST_TIMEOUT_MS);
   const signal = options?.signal
     ? AbortSignal.any([options.signal, timeout])
@@ -54,14 +54,28 @@ const fetchLocalCatalog: typeof fetch = (target, options) => {
   return fetch(target, { ...options, signal, redirect: REJECT_REDIRECTS });
 };
 
+export function createCardCatalogClient(apiUrl: string, key: string) {
+  return createClient(apiUrl, key, {
+    ...SERVER_CLIENT_OPTIONS,
+    global: { fetch: fetchCatalog },
+  });
+}
+
+export function createCardImageReader(storage: SupabaseClient["storage"]) {
+  const files = storage.from(CARD_STORAGE_BUCKET);
+  return async (path: string): Promise<Blob> => {
+    const { data, error } = await files.download(path);
+    if (error || data === null) throw new Error(downloadFailed(path));
+    return data;
+  };
+}
+
 export function createCatalogPublisher(apiUrl: string, key: string) {
   const origin = getLocalCatalogApiOrigin(apiUrl);
-  const client = createClient(origin, key, {
-    ...SERVER_CLIENT_OPTIONS,
-    global: { fetch: fetchLocalCatalog },
-  });
+  const client = createCardCatalogClient(origin, key);
   const { storage } = client;
   const files = storage.from(CARD_STORAGE_BUCKET);
+  const readCardImage = createCardImageReader(storage);
 
   return {
     async assertPrivateBucket(): Promise<void> {
@@ -77,9 +91,8 @@ export function createCatalogPublisher(apiUrl: string, key: string) {
       if (error) throw new Error(uploadFailed(path));
     },
     async download(path: string): Promise<Uint8Array<ArrayBuffer>> {
-      const { data, error } = await files.download(path);
-      if (error || data === null) throw new Error(downloadFailed(path));
-      return new Uint8Array(await data.arrayBuffer());
+      const photo = await readCardImage(path);
+      return new Uint8Array(await photo.arrayBuffer());
     },
     async upsert(entries: readonly CardCatalogEntry[]): Promise<void> {
       const { error } = await client.from(CARD_CATALOG_TABLE)

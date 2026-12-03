@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 
-import type { MenuMessage } from "../../src/services/menu.ts";
+import type { CardPhoto, MenuMessage } from "../../src/services/menu.ts";
 import { parseTelegramOwnerId } from "../../src/telegram/updates.ts";
 import { createWebhookHandler } from "../../src/telegram/webhook.ts";
+import type {
+  CardCategory,
+  CardRemaining,
+  IssuedCard,
+} from "../../src/types/card-catalog.ts";
 import type { DeckId } from "../../src/types/deck.ts";
 import { menuReplies, resetReplies, resetVersion } from "../fixtures/menu.ts";
 import {
@@ -11,17 +16,21 @@ import {
   callbackError,
   callbackUnavailable,
   callbackUpdates,
+  currentMenuCase,
   databaseError,
   databaseOnly,
   databaseUnavailable,
   dependencyCalls,
-  drawAcknowledged,
+  drawCases,
   emptyUpdate,
   firstEditUnavailable,
   firstRegistration,
   help,
   helpAndBackCalls,
   helpFromOnboarding,
+  initialRemaining,
+  issuanceFailures,
+  issuedCardPng,
   noCalls,
   noStartEntry,
   originalDeckConfigured,
@@ -44,6 +53,7 @@ import {
   staleResetAcknowledged,
   start,
   status,
+  testResetAttempt,
   wrongSecrets,
 } from "../fixtures/telegram-webhook.ts";
 import { testWebhookSecret } from "../fixtures/telegram.ts";
@@ -58,7 +68,7 @@ const {
   unauthorized,
 } = status;
 const { database, send, acknowledge } = dependencyCalls;
-const { back, draw, stale } = callbackUpdates;
+const { back, stale } = callbackUpdates;
 const {
   mainMenu,
   testMainMenu,
@@ -71,6 +81,7 @@ const {
   requested: reset,
   cancelled: resetCancel,
   confirmedByOwner: ownerResetConfirm,
+  confirmedByTestUser: testResetConfirm,
   confirmedWithoutEntry: resetConfirmWithoutEntry,
   rejected: rejectedResetUpdates,
 } = resetUpdates;
@@ -80,6 +91,23 @@ const {
   confirmed: resetEdit,
   ownerConfirmed: ownerResetEdit,
 } = resetEdits;
+const [sampleDraw] = drawCases;
+const {
+  config: currentRemainingConfig,
+  cardBack,
+  menu: currentMenu,
+  cancelled: currentCancelEdit,
+  confirmed: currentConfirmEdit,
+  intro: currentIntro,
+} = currentMenuCase;
+const {
+  empty: emptyDraw,
+  remaining: remainingUnavailable,
+  draw: drawUnavailable,
+  image: firstImageUnavailable,
+  photo: firstPhotoUnavailable,
+  storageError,
+} = issuanceFailures;
 
 type MenuEntry = { userId: number; deckId: DeckId };
 
@@ -89,15 +117,27 @@ function setup(
     isSendAvailable = true,
     isCallbackAvailable = true,
     isFirstEditAvailable = true,
+    isRemainingAvailable = true,
+    isDrawAvailable = true,
+    isFirstImageAvailable = true,
+    isFirstPhotoAvailable = true,
     ownerId,
     startVersion = resetVersion,
+    remaining,
+    issuedCard = sampleDraw.card,
   }: {
     isDatabaseReady?: boolean;
     isSendAvailable?: boolean;
     isCallbackAvailable?: boolean;
     isFirstEditAvailable?: boolean;
+    isRemainingAvailable?: boolean;
+    isDrawAvailable?: boolean;
+    isFirstImageAvailable?: boolean;
+    isFirstPhotoAvailable?: boolean;
     ownerId?: number;
     startVersion?: string | null;
+    remaining?: CardRemaining;
+    issuedCard?: IssuedCard | null;
   } = {},
 ) {
   const calls: string[] = [];
@@ -106,9 +146,47 @@ function setup(
   const edits: (MenuMessage & { chatId: number; messageId: number })[] = [];
   const startVersionReads: MenuEntry[] = [];
   const startResets: (MenuEntry & { version: string })[] = [];
+  const remainingReads: MenuEntry[] = [];
+  const draws:
+    (MenuEntry & { updateId: number; category: CardCategory | null })[] = [];
+  const imageReads: string[] = [];
+  const photos: (CardPhoto & { chatId: number })[] = [];
   const callbackAnswers: { queryId: string; text?: string }[] = [];
   const firstUpdates = new Map<number, number>();
   let currentStartVersion = startVersion;
+  const issuanceDependencies = {
+    readRemaining: (userId: number, deckId: DeckId) => {
+      remainingReads.push({ userId, deckId });
+      return isRemainingAvailable
+        ? Promise.resolve(remaining ?? initialRemaining[deckId])
+        : Promise.reject(new Error(databaseError));
+    },
+    drawCard: (
+      userId: number,
+      deckId: DeckId,
+      updateId: number,
+      category: CardCategory | null,
+    ) => {
+      draws.push({ userId, deckId, updateId, category });
+      return isDrawAvailable
+        ? Promise.resolve(issuedCard)
+        : Promise.reject(new Error(databaseError));
+    },
+    readCardImage: (path: string) => {
+      imageReads.push(path);
+      const isAvailable = isFirstImageAvailable || imageReads.length > 1;
+      return isAvailable
+        ? Promise.resolve(issuedCardPng)
+        : Promise.reject(new Error(storageError));
+    },
+    sendCardPhoto: (chatId: number, photo: CardPhoto) => {
+      photos.push({ ...photo, chatId });
+      const isAvailable = isFirstPhotoAvailable || photos.length > 1;
+      return isAvailable
+        ? Promise.resolve()
+        : Promise.reject(new Error(sendError));
+    },
+  };
   const resetDependencies = {
     readStartVersion: (userId: number, deckId: DeckId) => {
       startVersionReads.push({ userId, deckId });
@@ -132,6 +210,7 @@ function setup(
     secret: testWebhookSecret,
     ownerId,
     ...resetDependencies,
+    ...issuanceDependencies,
     registerStart: (userId, deckId, updateId) => {
       calls.push(database);
       if (!isDatabaseReady) return Promise.reject(new Error(databaseError));
@@ -163,6 +242,10 @@ function setup(
     edits,
     startVersionReads,
     startResets,
+    remainingReads,
+    draws,
+    imageReads,
+    photos,
   };
 }
 
@@ -200,7 +283,7 @@ Deno.test("групповые и чужие события подтвержда�
 });
 
 Deno.test("первый, повторный и доставленный заново /start открывают нужный экран", async () => {
-  const { handle, calls, messages, registrations } = setup();
+  const { handle, calls, messages, registrations, remainingReads } = setup();
   assert.equal((await handle(post(start))).status, ok);
   assert.deepEqual(calls, registeredAndSent);
   const [intro] = messages;
@@ -214,6 +297,11 @@ Deno.test("первый, повторный и доставленный зано
     firstRegistration,
     secondRegistration,
     firstRegistration,
+  ]);
+  assert.deepEqual(remainingReads, [
+    testResetEntry,
+    testResetEntry,
+    testResetEntry,
   ]);
 });
 
@@ -269,7 +357,7 @@ Deno.test("отмена сброса заменяет исходный вопр�
   assert.deepEqual(edits, [cancelledResetEdit]);
 });
 
-Deno.test("подтверждение сброса сбрасывает первый вход владелицы и открывает полный набор", async () => {
+Deno.test("подтверждение сброса сбрасывает первый вход владелицы и показывает приветствие", async () => {
   const { handle, messages, edits, startResets, callbackAnswers } = setup(
     originalDeckConfigured,
   );
@@ -280,7 +368,7 @@ Deno.test("подтверждение сброса сбрасывает перв
   assert.deepEqual(edits, [ownerResetEdit]);
 });
 
-Deno.test("/reset без первого входа открывает полный набор после подтверждения без записи", async () => {
+Deno.test("/reset без отметки первого входа показывает приветствие без записи", async () => {
   const { handle, messages, edits, startResets } = setup(noStartEntry);
   const { userId } = testResetEntry;
   assert.equal((await handle(post(reset))).status, ok);
@@ -334,12 +422,152 @@ Deno.test("сброс игнорирует подтверждение из др�
   assert.deepEqual(edits, []);
 });
 
-Deno.test("кнопки выбора и старые кнопки подтверждаются без изменения прогресса", async () => {
-  const { handle, callbackAnswers, registrations, messages } = setup();
-  assert.equal((await handle(post(draw))).status, ok);
+for (const { title, config, update, draw, card, photo } of drawCases) {
+  Deno.test(title, async () => {
+    const { handle, callbackAnswers, draws, imageReads, photos, messages } =
+      setup({ ...config, issuedCard: card });
+    assert.equal((await handle(post(update))).status, ok);
+    assert.deepEqual(draws, [draw]);
+    assert.deepEqual(imageReads, [card.storage_path]);
+    assert.deepEqual(photos, [photo]);
+    assert.deepEqual(callbackAnswers, [acknowledged]);
+    assert.deepEqual(messages, []);
+  });
+}
+
+Deno.test("пустой выбор и старая кнопка только подтверждают нажатие", async () => {
+  const { handle, callbackAnswers, draws, imageReads, messages, photos } =
+    setup(emptyDraw);
+  assert.equal((await handle(post(sampleDraw.update))).status, ok);
   assert.equal((await handle(post(stale))).status, ok);
-  assert.deepEqual(callbackAnswers, [drawAcknowledged, acknowledged]);
-  assert.deepEqual(registrations, []);
+  assert.deepEqual(callbackAnswers, [acknowledged, acknowledged]);
+  assert.deepEqual(draws, [sampleDraw.draw]);
+  assert.deepEqual(imageReads, []);
+  assert.deepEqual(messages, []);
+  assert.deepEqual(photos, []);
+});
+
+Deno.test("ошибка подтверждения нажатия не мешает выдать карту", async () => {
+  const { handle, photos } = setup(callbackUnavailable);
+  assert.equal((await handle(post(sampleDraw.update))).status, ok);
+  assert.deepEqual(photos, [sampleDraw.photo]);
+});
+
+Deno.test("при повторном входе и возврате из справки или карты показываются текущие остатки", async () => {
+  const { handle, messages, remainingReads } = setup(currentRemainingConfig);
+  const { userId } = firstRegistration;
+  assert.equal((await handle(post(start))).status, ok);
+  assert.equal((await handle(post(repeatedStart))).status, ok);
+  assert.equal((await handle(post(help))).status, ok);
+  assert.equal((await handle(post(back))).status, ok);
+  assert.equal((await handle(post(cardBack))).status, ok);
+  assert.deepEqual(messages.slice(1), [
+    currentMenu,
+    { chatId: userId, ...testHelpMenu },
+    currentMenu,
+    currentMenu,
+  ]);
+  assert.deepEqual(remainingReads, [
+    testResetEntry,
+    testResetEntry,
+    testResetEntry,
+    testResetEntry,
+  ]);
+});
+
+Deno.test("отмена сброса показывает актуальные остатки без изменения прогресса", async () => {
+  const { handle, edits, startResets, remainingReads } = setup(
+    currentRemainingConfig,
+  );
+  assert.equal((await handle(post(resetCancel))).status, ok);
+  assert.deepEqual(edits, [currentCancelEdit]);
+  assert.deepEqual(startResets, []);
+  assert.deepEqual(remainingReads, [testResetEntry]);
+});
+
+Deno.test("подтверждение сброса и повтор события показывают те же актуальные остатки, что и /start", async () => {
+  const {
+    handle,
+    edits,
+    messages,
+    startResets,
+    startVersionReads,
+    remainingReads,
+    draws,
+  } = setup(currentRemainingConfig);
+  assert.equal((await handle(post(reset))).status, ok);
+  assert.equal((await handle(post(testResetConfirm))).status, ok);
+  assert.deepEqual(edits, [currentConfirmEdit]);
+
+  assert.equal((await handle(post(testResetConfirm))).status, ok);
+  assert.equal((await handle(post(start))).status, ok);
+  assert.deepEqual(edits, [currentConfirmEdit, currentConfirmEdit]);
+  assert.deepEqual(messages.at(-1), currentIntro);
+  assert.deepEqual(startResets, [testResetAttempt, testResetAttempt]);
+  assert.deepEqual(startVersionReads, [testResetEntry, testResetEntry]);
+  assert.deepEqual(remainingReads, [
+    testResetEntry,
+    testResetEntry,
+    testResetEntry,
+  ]);
+  assert.deepEqual(draws, []);
+});
+
+Deno.test("подтверждение сброса без остатков для меню возвращает 503", async () => {
+  const { handle, edits, callbackAnswers } = setup(remainingUnavailable);
+  assert.equal(
+    (await handle(post(testResetConfirm))).status,
+    serviceUnavailable,
+  );
+  assert.deepEqual(edits, []);
+  assert.deepEqual(callbackAnswers, [acknowledged]);
+});
+
+Deno.test("ошибка чтения остатков возвращает 503 и пропускает отправку меню", async () => {
+  const { handle, messages, remainingReads } = setup(remainingUnavailable);
+  assert.equal((await handle(post(start))).status, serviceUnavailable);
+  assert.deepEqual(remainingReads, [testResetEntry]);
+  assert.deepEqual(messages, []);
+});
+
+Deno.test("ошибка выбора карты возвращает 503 без чтения фото и ответа с изображением", async () => {
+  const { handle, draws, imageReads, photos, messages } = setup(
+    drawUnavailable,
+  );
+  assert.equal(
+    (await handle(post(sampleDraw.update))).status,
+    serviceUnavailable,
+  );
+  assert.deepEqual(draws, [sampleDraw.draw]);
+  assert.deepEqual(imageReads, []);
+  assert.deepEqual(photos, []);
+  assert.deepEqual(messages, []);
+});
+
+Deno.test("после сбоя Storage повтор события отправляет ту же карту", async () => {
+  const { handle, draws, imageReads, photos, messages } = setup(
+    firstImageUnavailable,
+  );
+  const { update, draw, card: { storage_path }, photo } = sampleDraw;
+  assert.equal((await handle(post(update))).status, badGateway);
+  assert.deepEqual(photos, []);
+  assert.equal((await handle(post(update))).status, ok);
+  assert.deepEqual(draws, [draw, draw]);
+  assert.deepEqual(imageReads, [storage_path, storage_path]);
+  assert.deepEqual(photos, [photo]);
+  assert.deepEqual(messages, []);
+});
+
+Deno.test("после сбоя отправки фото повтор события использует тот же выбор", async () => {
+  const { handle, draws, imageReads, photos, messages } = setup(
+    firstPhotoUnavailable,
+  );
+  const { update, draw, card: { storage_path }, photo } = sampleDraw;
+  assert.equal((await handle(post(update))).status, badGateway);
+  assert.equal((await handle(post(update))).status, ok);
+  assert.deepEqual(draws, [draw, draw]);
+  assert.deepEqual(imageReads, [storage_path, storage_path]);
+  assert.deepEqual(photos, [photo, photo]);
   assert.deepEqual(messages, []);
 });
 

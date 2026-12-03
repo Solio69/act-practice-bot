@@ -15,11 +15,23 @@ export const BOT_API_METHOD = {
   GET_ME: "getMe",
   GET_WEBHOOK_INFO: "getWebhookInfo",
   SEND_MESSAGE: "sendMessage",
+  SEND_PHOTO: "sendPhoto",
   SET_MY_COMMANDS: "setMyCommands",
   SET_WEBHOOK: "setWebhook",
 } as const;
 
 export type BotApiMethod = (typeof BOT_API_METHOD)[keyof typeof BOT_API_METHOD];
+
+export const BOT_API_PHOTO_FIELD = {
+  CHAT_ID: "chat_id",
+  PHOTO: "photo",
+  CAPTION: "caption",
+  SHOW_CAPTION_ABOVE_MEDIA: "show_caption_above_media",
+  REPLY_MARKUP: "reply_markup",
+} as const;
+
+export const BOT_API_CARD_PHOTO_NAME = "card.png";
+export const BOT_API_PHOTO_CAPTION_ABOVE_MEDIA = "true";
 
 export const TELEGRAM_ENV = {
   BOT_TOKEN: "TELEGRAM_BOT_TOKEN",

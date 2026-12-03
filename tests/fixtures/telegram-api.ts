@@ -10,7 +10,8 @@ const { userId: chatId } = test;
 const { confirmed: message } = resetReplies;
 const { text, replyMarkup } = message;
 const { testHelpMenu } = menuReplies;
-const { text: helpText, replyMarkup: helpReplyMarkup, entities } = testHelpMenu;
+const { text: helpText, replyMarkup: returnToMainMarkup, entities } =
+  testHelpMenu;
 const editMessageUrl = `${testBotApiUrl}${EDIT_MESSAGE_TEXT}`;
 const body = {
   chat_id: chatId,
@@ -29,6 +30,14 @@ const notModified = {
   description: notModifiedDescription,
 };
 const successfulResponse = { ok: true };
+const sendPhotoMethod = "sendPhoto";
+const photoUrl = `${testBotApiUrl}${sendPhotoMethod}`;
+const photoPng = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
+const photoMimeType = "image/png";
+const photoFileName = "card.png";
+const photoCaption = "Сделай паузу";
+const showAboveMedia = "true";
+const photoRejectionDescription = `Failed to send photo through ${photoUrl}`;
 
 export const editRequest = {
   chatId,
@@ -46,10 +55,36 @@ export const sendHelpRequest = {
   body: {
     chat_id: chatId,
     text: helpText,
-    reply_markup: helpReplyMarkup,
+    reply_markup: returnToMainMarkup,
     entities,
   },
   response: successfulResponse,
+};
+
+export const sendPhotoRequest = {
+  chatId,
+  message: {
+    photo: new Blob([photoPng], { type: photoMimeType }),
+    caption: photoCaption,
+    replyMarkup: returnToMainMarkup,
+  },
+  url: photoUrl,
+  formFields: {
+    chat_id: String(chatId),
+    caption: photoCaption,
+    reply_markup: JSON.stringify(returnToMainMarkup),
+    show_caption_above_media: showAboveMedia,
+  },
+  fileName: photoFileName,
+  fileType: photoMimeType,
+  fileBytes: photoPng,
+  response: successfulResponse,
+};
+
+export const sendPhotoRejection = {
+  message: rejectedMessage,
+  status: BAD_REQUEST,
+  response: { ...notModified, description: photoRejectionDescription },
 };
 
 export const unchangedEditResponse = {

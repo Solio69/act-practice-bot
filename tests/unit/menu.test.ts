@@ -1,5 +1,5 @@
 import { deepStrictEqual, ok, strictEqual } from "node:assert";
-import { MENU_DRAW_CALLBACKS } from "../../src/services/menu.constants.ts";
+import { MENU_DRAW_ACTIONS } from "../../src/services/menu.constants.ts";
 import { renderMenu, resolveDeck } from "../../src/services/menu.ts";
 import {
   deckCases,
@@ -31,7 +31,7 @@ for (const scenario of menuScenarioCases) {
 }
 
 Deno.test("набор действий выдачи содержит только четыре кнопки выбора", () =>
-  deepStrictEqual(MENU_DRAW_CALLBACKS, new Set(drawCallbacks)));
+  deepStrictEqual(new Set(MENU_DRAW_ACTIONS.keys()), new Set(drawCallbacks)));
 
 Deno.test("тексты и данные кнопок помещаются в лимиты Telegram", () => {
   const menus = menuCases.map(({ deckId, screen }) =>

@@ -15,3 +15,10 @@ export interface CardCatalogEntry {
   category: CardCategory;
   storage_path: string;
 }
+
+export type IssuedCard = Pick<
+  CardCatalogEntry,
+  "deck_id" | "id" | "category" | "storage_path"
+>;
+
+export type CardRemaining = Readonly<Record<CardCategory, number>>;

@@ -4,32 +4,44 @@ import {
   JSON_HEADERS,
   REJECT_REDIRECTS,
 } from "../lib/http.ts";
-import type { MenuMessage } from "../services/menu.ts";
+import type { CardPhoto, MenuMessage } from "../services/menu.ts";
 import {
   isBotApiMessageNotModified,
   isBotApiSuccess,
 } from "./bot-api-response.ts";
 import { botApiUrl } from "./bot-api-url.ts";
 import { BOT_API_ACTION_TIMEOUT_MS, TELEGRAM_COPY } from "./constants.ts";
-import { BOT_API_METHOD, type BotApiMethod } from "./protocol.ts";
+import {
+  BOT_API_CARD_PHOTO_NAME,
+  BOT_API_METHOD,
+  BOT_API_PHOTO_CAPTION_ABOVE_MEDIA,
+  BOT_API_PHOTO_FIELD,
+  type BotApiMethod,
+} from "./protocol.ts";
 
 const { POST } = HTTP_METHOD;
 const { BAD_REQUEST } = HTTP_STATUS;
-const { ANSWER_CALLBACK_QUERY, EDIT_MESSAGE_TEXT, SEND_MESSAGE } =
+const { ANSWER_CALLBACK_QUERY, EDIT_MESSAGE_TEXT, SEND_MESSAGE, SEND_PHOTO } =
   BOT_API_METHOD;
+const { CHAT_ID, PHOTO, CAPTION, SHOW_CAPTION_ABOVE_MEDIA, REPLY_MARKUP } =
+  BOT_API_PHOTO_FIELD;
 const { requestRejected } = TELEGRAM_COPY;
+
+type BotApiPayload = Record<string, unknown> | FormData;
 
 export async function callTelegramBotApi(
   token: string,
   method: BotApiMethod,
-  payload: Record<string, unknown>,
+  payload: BotApiPayload,
   signal: AbortSignal,
   request: typeof fetch = fetch,
 ): Promise<unknown> {
+  const bodyOptions = payload instanceof FormData
+    ? { body: payload }
+    : { headers: JSON_HEADERS, body: JSON.stringify(payload) };
   const response = await request(botApiUrl(token, method), {
     method: POST,
-    headers: JSON_HEADERS,
-    body: JSON.stringify(payload),
+    ...bodyOptions,
     redirect: REJECT_REDIRECTS,
     signal,
   }).catch(() => undefined);
@@ -48,7 +60,7 @@ export async function callTelegramBotApi(
 }
 
 export function createTelegramBotApi(token: string) {
-  const request = (method: BotApiMethod, payload: Record<string, unknown>) =>
+  const request = (method: BotApiMethod, payload: BotApiPayload) =>
     callTelegramBotApi(
       token,
       method,
@@ -67,6 +79,18 @@ export function createTelegramBotApi(token: string) {
         entities,
         reply_markup: replyMarkup,
       });
+    },
+    async sendCardPhoto(
+      chatId: number,
+      { photo, caption, replyMarkup }: CardPhoto,
+    ) {
+      const form = new FormData();
+      form.set(CHAT_ID, String(chatId));
+      form.set(PHOTO, photo, BOT_API_CARD_PHOTO_NAME);
+      form.set(CAPTION, caption);
+      form.set(SHOW_CAPTION_ABOVE_MEDIA, BOT_API_PHOTO_CAPTION_ABOVE_MEDIA);
+      form.set(REPLY_MARKUP, JSON.stringify(replyMarkup));
+      await request(SEND_PHOTO, form);
     },
     async editMessage(
       chatId: number,

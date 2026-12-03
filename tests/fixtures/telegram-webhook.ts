@@ -1,6 +1,7 @@
 import { HTTP_METHOD } from "../../src/lib/http.ts";
 import {
   back,
+  drawCallbacks,
   drawRandom,
   helpCommand,
   menuReplies,
@@ -30,7 +31,6 @@ const groupId = -10;
 const differentLengthSecret = "wrong-secret";
 const sameLengthSecret = "test-webhook-masked";
 const staleAction = "old:menu";
-const drawNotice = "Выдача карт пока недоступна.";
 const database = "database";
 const send = "send";
 const acknowledge = "acknowledge";
@@ -70,7 +70,6 @@ export const ownerStart = {
 const callback = { id: callbackId, message: { chat }, from };
 export const callbackUpdates = {
   back: { update_id: 7, callback_query: { ...callback, data: back } },
-  draw: { update_id: 8, callback_query: { ...callback, data: drawRandom } },
   stale: { update_id: 9, callback_query: { ...callback, data: staleAction } },
 };
 
@@ -83,6 +82,7 @@ const resetUpdateIds = {
   wrongMessage: 19,
   missingMessageId: 20,
   badVersion: 21,
+  confirmedByTestUser: 33,
 };
 export const resetPromptMessageId = 47;
 const resetMessage = {
@@ -111,6 +111,10 @@ export const resetUpdates = {
       message: { ...resetMessage, chat: ownerChat },
       data: versionedConfirm,
     },
+  },
+  confirmedByTestUser: {
+    update_id: resetUpdateIds.confirmedByTestUser,
+    callback_query: { ...resetCallback, data: versionedConfirm },
   },
   confirmedWithoutEntry: {
     update_id: resetUpdateIds.confirmedWithoutEntry,
@@ -156,6 +160,10 @@ export const resetEntries = {
 };
 export const ownerResetAttempt = {
   ...resetEntries.original,
+  version: resetVersion,
+};
+export const testResetAttempt = {
+  ...resetEntries.test,
   version: resetVersion,
 };
 const { cancelled, confirmed, ownerConfirmed } = resetReplies;
@@ -242,7 +250,6 @@ export const staleResetAcknowledged = {
   queryId: callbackId,
   text: staleResetNotice,
 };
-export const drawAcknowledged = { queryId: callbackId, text: drawNotice };
 export const firstRegistration = {
   userId: chatId,
   deckId: testDeckId,
@@ -257,6 +264,135 @@ export const ownerRegistration = {
   userId: ownerId,
   deckId: originalDeckId,
   updateId: ownerStart.update_id,
+};
+
+const [, drawOpenness, drawAwareness, drawEngagement] = drawCallbacks;
+const openness = "openness";
+const awareness = "awareness";
+const engagement = "engagement";
+export const initialRemaining = {
+  [originalDeckId]: { openness: 21, awareness: 19, engagement: 15 },
+  [testDeckId]: { openness: 8, awareness: 8, engagement: 8 },
+};
+const firstDrawUpdateId = 22;
+const drawButtons = [
+  { action: drawRandom, filter: null, category: openness },
+  { action: drawOpenness, filter: openness, category: openness },
+  { action: drawAwareness, filter: awareness, category: awareness },
+  { action: drawEngagement, filter: engagement, category: engagement },
+] as const;
+const deckDrawCases = [
+  {
+    deckId: testDeckId,
+    chat,
+    from,
+    config: {},
+    ids: { openness: "O01", awareness: "M02", engagement: "V03" },
+    captions: {
+      openness: "Любопытство",
+      awareness: "Замечание",
+      engagement: "Участие",
+    },
+  },
+  {
+    deckId: originalDeckId,
+    chat: ownerChat,
+    from: ownerSender,
+    config: originalDeckConfigured,
+    ids: { openness: "Y01", awareness: "B02", engagement: "R03" },
+    captions: {
+      openness: "Открытость",
+      awareness: "Осознанность",
+      engagement: "Вовлечённость",
+    },
+  },
+] as const;
+const pngMimeType = "image/png";
+const syntheticHash =
+  "67fe8c8e74e0bb354b85881b1d132313eed68b8eaff5f970a0609550944519a0";
+const syntheticPng = Uint8Array.fromBase64(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGM4EaX8HwAFeAJFKDNdBQAAAABJRU5ErkJggg==",
+);
+export const issuedCardPng = new Blob([syntheticPng], { type: pngMimeType });
+const { replyMarkup: cardReplyMarkup } = menuReplies.testHelpMenu;
+export const drawCases = deckDrawCases.flatMap((deck, deckIndex) => {
+  const { deckId, chat, from, config, ids, captions } = deck;
+  const { id: userId } = from;
+  return drawButtons.map(({ action, filter, category }, index) => {
+    const id = ids[category];
+    const storagePath = `${deckId}/${id}/${syntheticHash}.png`;
+    const updateId = firstDrawUpdateId + deckIndex * drawButtons.length + index;
+    return {
+      title:
+        `выдача ${deckId} через ${action} отправляет изображение своей колоды`,
+      config,
+      update: {
+        update_id: updateId,
+        callback_query: { ...callback, message: { chat }, from, data: action },
+      },
+      draw: { userId, deckId, updateId, category: filter },
+      card: { deck_id: deckId, id, category, storage_path: storagePath },
+      photo: {
+        chatId: userId,
+        photo: issuedCardPng,
+        caption: captions[category],
+        replyMarkup: cardReplyMarkup,
+      },
+    };
+  });
+});
+
+const remaining = { openness: 0, awareness: 5, engagement: 7 };
+const currentMainMenu = {
+  ...menuReplies.testMainMenu,
+  replyMarkup: {
+    inline_keyboard: [
+      [{ text: "🎲 Случайная карта · 12", callback_data: drawRandom }],
+      [
+        { text: "🟢 Любопытство · 0", callback_data: drawOpenness },
+        { text: "🔵 Замечание · 5", callback_data: drawAwareness },
+        { text: "🟠 Участие · 7", callback_data: drawEngagement },
+      ],
+    ],
+  },
+};
+const { testOnboarding } = menuReplies;
+const { replyMarkup: currentReplyMarkup } = currentMainMenu;
+const currentIntro = { ...testOnboarding, replyMarkup: currentReplyMarkup };
+const currentConfirmed = { ...confirmed, replyMarkup: currentReplyMarkup };
+const cardBackUpdateId = 32;
+const cardMessageId = 48;
+export const currentMenuCase = {
+  config: { remaining },
+  cardBack: {
+    update_id: cardBackUpdateId,
+    callback_query: {
+      ...callback,
+      message: { chat, message_id: cardMessageId, caption: "Любопытство" },
+      data: back,
+    },
+  },
+  menu: { chatId, ...currentMainMenu },
+  intro: { chatId, ...currentIntro },
+  confirmed: {
+    chatId,
+    messageId: resetPromptMessageId,
+    ...currentConfirmed,
+  },
+  cancelled: {
+    chatId,
+    messageId: resetPromptMessageId,
+    ...currentMainMenu,
+    text: `Сброс отменён\n\n${currentMainMenu.text}`,
+  },
+};
+export const issuanceFailures = {
+  empty: { issuedCard: null },
+  remaining: { isRemainingAvailable: false },
+  draw: { isDrawAvailable: false },
+  image: { isFirstImageAvailable: false },
+  photo: { isFirstPhotoAvailable: false },
+  storageError: "Card image unavailable",
 };
 export function post(update: unknown, token = testWebhookSecret) {
   return new Request(webhookUrl, {

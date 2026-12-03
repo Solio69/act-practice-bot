@@ -1,11 +1,13 @@
 import { isString } from "../lib/validation.ts";
 import { EMPTY_STRING } from "../telegram/constants.ts";
 import { BOLD_TEXT_ENTITY } from "../telegram/protocol.ts";
+import type { CardCategory, CardRemaining } from "../types/card-catalog.ts";
 import { DECK_ID, type DeckId } from "../types/deck.ts";
 import {
   MENU_CALLBACK,
   MENU_CATEGORIES,
   MENU_COPY,
+  MENU_DRAW_ACTIONS,
   MENU_ENTRY_VERSION_PATTERN,
   MENU_LAYOUT,
   MENU_RESET_CONFIRM_PREFIX,
@@ -31,6 +33,7 @@ const {
   resetCancelled,
   resetConfirmed,
   returnToMain,
+  unknownCategory,
 } = MENU_COPY;
 const {
   lineBreak,
@@ -63,6 +66,12 @@ export interface MenuMessage {
   replyMarkup: { inline_keyboard: MenuButton[][] };
 }
 
+export interface CardPhoto {
+  photo: Blob;
+  caption: string;
+  replyMarkup: MenuMessage["replyMarkup"];
+}
+
 export function resolveDeck(
   telegramUserId: number,
   ownerId: number | undefined,
@@ -75,18 +84,20 @@ const createButton = (text: string, callback: MenuCallback): MenuButton => ({
   callback_data: callback,
 });
 
-function selectCategories(deckId: DeckId) {
-  return MENU_CATEGORIES.map(({ callback, decks, question, description }) => {
-    const { circle, name, count } = decks[deckId];
-    return {
-      callback,
-      question,
-      description,
-      name,
-      count,
-      labelPrefix: `${circle}${categoryLabelSeparator}`,
-    };
-  });
+function selectCategories(deckId: DeckId, remaining?: CardRemaining) {
+  return MENU_CATEGORIES.map(
+    ({ callback, category, decks, question, description }) => {
+      const { circle, name, count: startCount } = decks[deckId];
+      return {
+        callback,
+        question,
+        description,
+        name,
+        count: remaining?.[category] ?? startCount,
+        labelPrefix: `${circle}${categoryLabelSeparator}`,
+      };
+    },
+  );
 }
 
 type MenuCategory = ReturnType<typeof selectCategories>[number];
@@ -130,10 +141,40 @@ function renderDrawKeyboard(
   ];
 }
 
-export function renderMenu(deckId: DeckId, screen: MenuScreen): MenuMessage {
-  const categories = selectCategories(deckId);
+const renderBackKeyboard = (): MenuButton[][] => [
+  [createButton(returnToMain, BACK)],
+];
+
+export function readDrawCategory(action: string | undefined) {
+  if (action !== undefined) return MENU_DRAW_ACTIONS.get(action);
+}
+
+export function renderCardPhoto(
+  deckId: DeckId,
+  category: CardCategory,
+  photo: Blob,
+): CardPhoto {
+  const selected = MENU_CATEGORIES.find(({ category: key }) =>
+    key === category
+  );
+  if (!selected) throw new Error(unknownCategory);
+  const { decks } = selected;
+  const { name: caption } = decks[deckId];
+  return {
+    photo,
+    caption,
+    replyMarkup: { inline_keyboard: renderBackKeyboard() },
+  };
+}
+
+export function renderMenu(
+  deckId: DeckId,
+  screen: MenuScreen,
+  remaining?: CardRemaining,
+): MenuMessage {
+  const categories = selectCategories(deckId, remaining);
   const inlineKeyboard = screen === HELP
-    ? [[createButton(returnToMain, BACK)]]
+    ? renderBackKeyboard()
     : renderDrawKeyboard(categories);
   const replyMarkup = { inline_keyboard: inlineKeyboard };
   if (screen === MAIN) return { text: main, replyMarkup };
@@ -174,8 +215,13 @@ export function renderResetPrompt(entryVersion: string | null): MenuMessage {
 export function renderResetResult(
   deckId: DeckId,
   isConfirmed: boolean,
+  remaining: CardRemaining,
 ): MenuMessage {
-  const { text, replyMarkup } = renderMenu(deckId, isConfirmed ? INTRO : MAIN);
+  const { text, replyMarkup } = renderMenu(
+    deckId,
+    isConfirmed ? INTRO : MAIN,
+    remaining,
+  );
   const notice = isConfirmed ? resetConfirmed : resetCancelled;
   return { text: `${notice}${paragraphBreak}${text}`, replyMarkup };
 }
