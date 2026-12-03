@@ -6,7 +6,6 @@ declare
   current_card jsonb;
   other_deck_stock jsonb;
   other_user_stock jsonb;
-  empty_draw constant jsonb := '{"card":null,"exhausted_category":null}';
   event_id bigint;
   first_restart_id bigint;
   last_opening_id bigint;
@@ -108,31 +107,21 @@ begin
     if current_card -> 'card' ->> 'category' is distinct from test_case.engagement
       or current_card -> 'exhausted_category' is distinct from 'null'::jsonb
       or public.act_read_card_remaining(test_case.user_id, test_case.deck_id)
-        is distinct from test_case.empty_stock then
-      raise exception 'The last card of the whole pool must not offer a manual restart';
+        is distinct from test_case.full_stock then
+      raise exception 'The last card of the whole pool must reopen the deck without a manual restart';
     end if;
 
     event_id := event_id + 1;
     if public.act_restart_category(test_case.user_id, test_case.deck_id, event_id,
       test_case.openness) is not null then
-      raise exception 'An exhausted pool must not restart a single category';
+      raise exception 'A new full pool must not restart a single category';
     end if;
 
-    event_id := event_id + 1;
-    if public.act_draw_card_with_status(test_case.user_id, test_case.deck_id, event_id, null)
-        is distinct from empty_draw
-      or public.act_draw_card(test_case.user_id, test_case.deck_id, event_id, null) is not null then
-      raise exception 'A fully exhausted pool must return no card and no manual restart';
-    end if;
-
-    event_id := event_id + 1;
-    if public.act_draw_card_with_status(test_case.user_id, test_case.deck_id, event_id, test_case.openness)
-        is distinct from empty_draw
-      or public.act_draw_card_with_status(test_case.user_id, test_case.deck_id, last_opening_id,
+    if public.act_draw_card_with_status(test_case.user_id, test_case.deck_id, last_opening_id,
         test_case.openness) is distinct from last_opening
       or public.act_read_active_card(test_case.user_id, test_case.deck_id)
         is distinct from current_card -> 'card' then
-      raise exception 'Neither an empty click nor a replay can replace the active card';
+      raise exception 'A replay cannot replace the active card';
     end if;
 
     if public.act_read_card_remaining(test_case.user_id, test_case.other_deck_id)

@@ -10,13 +10,13 @@ create temporary table act_category_restart_cases (
   category_size integer not null,
   exhausted_stock jsonb not null,
   restarted_stock jsonb not null,
-  empty_stock jsonb not null
+  full_stock jsonb not null
 ) on commit drop;
 
 insert into act_category_restart_cases
 select deck_id, other_deck_id, 9000000000000041, 9000000000000042, 401,
   'openness', 'awareness', 'engagement', 2, '{"openness":0,"awareness":0,"engagement":1}'::jsonb,
-  '{"openness":2,"awareness":0,"engagement":1}'::jsonb, '{"openness":0,"awareness":0,"engagement":0}'::jsonb
+  '{"openness":2,"awareness":0,"engagement":1}'::jsonb, '{"openness":2,"awareness":1,"engagement":1}'::jsonb
 from (values ('original', 'test'), ('test', 'original')) as decks(deck_id, other_deck_id);
 
 insert into public.act_cards (deck_id, id, title, category, storage_path)

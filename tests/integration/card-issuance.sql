@@ -10,7 +10,6 @@ declare
   active_card_id text;
   last_card jsonb;
   deck_size integer;
-  empty_stock constant jsonb := '{"openness":0,"awareness":0,"engagement":0}';
 begin
   select * into strict test_case from pg_temp.act_issuance_test_case;
 
@@ -163,11 +162,9 @@ begin
     end if;
   end loop;
 
-  if public.act_draw_card(test_case.other_user_id, test_case.deck_id, deck_size + 1, null)
-      is not null
-    or public.act_read_card_remaining(test_case.other_user_id, test_case.deck_id)
-      is distinct from empty_stock then
-    raise exception 'An exhausted general draw must keep the entire stock at zero';
+  if public.act_read_card_remaining(test_case.other_user_id, test_case.deck_id)
+    is distinct from test_case.remaining_after_import then
+    raise exception 'The last general draw must restore all stock immediately';
   end if;
 
   select progress.active_card_id into strict active_card_id
@@ -175,15 +172,15 @@ begin
     where progress.telegram_user_id = test_case.other_user_id
       and progress.deck_id = test_case.deck_id;
   if active_card_id is distinct from last_card ->> 'id' then
-    raise exception 'An exhausted general draw must preserve the final card';
+    raise exception 'A new cycle must preserve the final card';
   end if;
 
   if public.act_read_active_card(test_case.other_user_id, test_case.deck_id)
       is distinct from last_card
     or public.act_read_card_menu_state(test_case.other_user_id, test_case.deck_id)
-      is distinct from jsonb_build_object('remaining', empty_stock,
+      is distinct from jsonb_build_object('remaining', test_case.remaining_after_import,
         'is_active_card_available', true) then
-    raise exception 'The final card must remain available when the deck is exhausted';
+    raise exception 'The final card must remain available when the deck starts a new cycle';
   end if;
 end;
 $$;
