@@ -58,5 +58,5 @@ Spec Kit. Перед правкой кода прочитай [конститу�
 `fix: 001-example-feature`. Pull request и выпуск выполняет пользователь.
 
 <!-- SPECKIT START -->
-Текущий план фичи [Оформление справки ACT](specs/004-help-formatting/plan.md).
+Текущий план фичи [Каталог и импорт PNG ACT](specs/005-card-catalog/plan.md).
 <!-- SPECKIT END -->

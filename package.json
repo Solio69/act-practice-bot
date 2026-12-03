@@ -10,6 +10,7 @@
     "lint": "deno lint",
     "typecheck": "deno check --config supabase/functions/telegram-webhook/deno.json \"scripts/**/*.ts\" \"src/**/*.ts\" \"supabase/functions/**/*.ts\" \"tests/**/*.ts\"",
     "test": "deno test --config supabase/functions/telegram-webhook/deno.json tests/unit",
+    "cards:import": "deno run --config supabase/functions/telegram-webhook/deno.json --allow-read --allow-net=127.0.0.1 --allow-run=node_modules/supabase/bin/supabase,node_modules/supabase/bin/supabase.exe scripts/import-cards.ts",
     "dev:telegram": "deno run --env-file=.env --allow-read=.env --allow-write=.env --allow-env --allow-run --allow-net scripts/dev-telegram.ts",
     "supabase:start": "supabase start",
     "supabase:stop": "supabase stop"

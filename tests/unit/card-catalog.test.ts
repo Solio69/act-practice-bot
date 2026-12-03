@@ -1,0 +1,182 @@
+import assert from "node:assert/strict";
+import { basename, dirname } from "node:path";
+
+import {
+  type CardImport,
+  type CardSourceFiles,
+  type CatalogPublisher,
+  publishCardCatalog,
+  readCardCatalog,
+} from "../../scripts/card-catalog.ts";
+import { getLocalCatalogApiOrigin } from "../../src/lib/supabase/queries/catalog.ts";
+import type { CardCatalogEntry } from "../../src/types/card-catalog.ts";
+import {
+  catalogApiUrls,
+  catalogExpected,
+  catalogFailures,
+  catalogSource,
+  invalidCatalogSources,
+  projectRoot,
+  publicationOperation,
+  updatedPngSource,
+} from "../fixtures/card-catalog.ts";
+
+const { bucket, upload, download, mismatch } = publicationOperation;
+const { cards: expectedCards, total: totalCards } = catalogExpected;
+const {
+  bucket: bucketFailure,
+  afterFirstUploads: copyFailures,
+  firstImportPath,
+  mismatchedBytes,
+  missingSource,
+  missingObject,
+} = catalogFailures;
+const { source: changedSource, before, after, png: changedBytes } =
+  updatedPngSource;
+
+function fromMap<T>(
+  map: ReadonlyMap<string, T>,
+  path: string,
+  message: string,
+) {
+  const value = map.get(path);
+  return value === undefined
+    ? Promise.reject(new Error(message))
+    : Promise.resolve(value);
+}
+
+function sourceFiles(
+  { canvases, images }: typeof catalogSource,
+): CardSourceFiles {
+  return {
+    readTextFile: (path) => fromMap(canvases, path, missingSource),
+    readFile: (path) => fromMap(images, path, missingSource),
+    listPngs: (path) =>
+      Promise.resolve(
+        [...images.keys()].filter((file) => dirname(file) === path).map((
+          file,
+        ) => basename(file)),
+      ),
+  };
+}
+
+function cardsByStoragePath(cards: readonly CardImport[]) {
+  return new Map(cards.map((card) => [card.entry.storage_path, card]));
+}
+
+Deno.test("каталог сохраняет все ID, названия, категории и SHA-256 обеих колод", async () => {
+  const cards = await readCardCatalog(projectRoot, sourceFiles(catalogSource));
+  assert.equal(cards.length, totalCards);
+  assert.deepEqual(
+    cardsByStoragePath(cards),
+    cardsByStoragePath(expectedCards),
+  );
+});
+
+Deno.test("замена содержимого PNG меняет только путь и байты этой карты", async () => {
+  const changedCards = await readCardCatalog(
+    projectRoot,
+    sourceFiles(changedSource),
+  );
+  const expected = cardsByStoragePath(expectedCards);
+  const previous = expected.get(before)!;
+  expected.delete(before);
+  expected.set(after, {
+    entry: { ...previous.entry, storage_path: after },
+    png: changedBytes,
+  });
+  assert.equal(changedCards.length, totalCards);
+  assert.deepEqual(cardsByStoragePath(changedCards), expected);
+});
+
+for (const { title, canvases, images } of invalidCatalogSources) {
+  Deno.test(title, async () => {
+    const files = sourceFiles({ canvases, images });
+    await assert.rejects(() => readCardCatalog(projectRoot, files));
+  });
+}
+
+type PublicationFault = (typeof copyFailures)[number] | typeof bucketFailure;
+
+function publisherFixture(fault?: PublicationFault) {
+  const objects = new Map<string, Uint8Array<ArrayBuffer>>();
+  const checkedPaths = new Set<string>();
+  const publications: {
+    entries: readonly CardCatalogEntry[];
+    verified: Set<string>;
+  }[] = [];
+  const publisher: CatalogPublisher = {
+    assertPrivateBucket: () =>
+      fault?.operation === bucket
+        ? Promise.reject(new Error(fault.message))
+        : Promise.resolve(),
+    upload: (path, png) => {
+      if (fault?.operation === upload && path === fault.path) {
+        return Promise.reject(new Error(fault.message));
+      }
+      objects.set(path, png.slice());
+      return Promise.resolve();
+    },
+    download: (path) => {
+      if (fault?.operation === download && path === fault.path) {
+        return Promise.reject(new Error(fault.message));
+      }
+      checkedPaths.add(path);
+      return fault?.operation === mismatch && path === fault.path
+        ? Promise.resolve(mismatchedBytes)
+        : fromMap(objects, path, missingObject);
+    },
+    upsert: (entries) => {
+      publications.push({ entries, verified: new Set(checkedPaths) });
+      checkedPaths.clear();
+      return Promise.resolve();
+    },
+  };
+  return { publisher, objects, publications };
+}
+
+Deno.test("импорт дважды публикует полный каталог после сверки всех копий", async () => {
+  const { publisher, objects, publications } = publisherFixture();
+  await publishCardCatalog(expectedCards, publisher);
+  await publishCardCatalog(expectedCards, publisher);
+  const expectedObjects = new Map(
+    expectedCards.map((
+      { entry: { storage_path }, png },
+    ) => [storage_path, png]),
+  );
+  assert.deepEqual(objects, expectedObjects);
+  assert.equal(publications.length, 2);
+  const expectedEntries = expectedCards.map(({ entry }) => entry);
+  const expectedPaths = new Set(expectedObjects.keys());
+  for (const { entries, verified } of publications) {
+    assert.deepEqual(entries, expectedEntries);
+    assert.deepEqual(verified, expectedPaths);
+  }
+});
+
+Deno.test(bucketFailure.title, async () => {
+  const { publisher, objects, publications } = publisherFixture(bucketFailure);
+  await assert.rejects(() => publishCardCatalog(expectedCards, publisher));
+  assert.equal(objects.size, 0);
+  assert.deepEqual(publications, []);
+});
+
+for (const fault of copyFailures) {
+  Deno.test(fault.title, async () => {
+    const { publisher, objects, publications } = publisherFixture(fault);
+    await assert.rejects(() => publishCardCatalog(expectedCards, publisher));
+    assert.ok(objects.has(firstImportPath));
+    assert.deepEqual(publications, []);
+  });
+}
+
+Deno.test("локальный URL принимается, остальные отклоняются без вывода переданной строки", () => {
+  const { localApiOrigin, localApiUrl, rejectedUrls, invalidUrlMessage } =
+    catalogApiUrls;
+  assert.equal(getLocalCatalogApiOrigin(localApiUrl), localApiOrigin);
+  for (const url of rejectedUrls) {
+    assert.throws(() => getLocalCatalogApiOrigin(url), {
+      message: invalidUrlMessage,
+    });
+  }
+});
