@@ -4,3 +4,6 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 export const isString = (value: unknown): value is string =>
   typeof value === "string";
+
+export const isSafeInteger = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value);

@@ -1,0 +1,74 @@
+import { isRecord, isSafeInteger, isString } from "../lib/validation.ts";
+import {
+  COMMAND_SEPARATOR_PATTERN,
+  DECIMAL_USER_ID_PATTERN,
+} from "./constants.ts";
+import {
+  CALLBACK_QUERY_UPDATE_TYPE,
+  HELP_COMMAND,
+  MESSAGE_UPDATE_TYPE,
+  PRIVATE_CHAT_TYPE,
+  START_COMMAND,
+} from "./protocol.ts";
+
+type TelegramMenuEvent = {
+  type: typeof MESSAGE_UPDATE_TYPE;
+  userId: number;
+  command: typeof START_COMMAND | typeof HELP_COMMAND;
+} | {
+  type: typeof CALLBACK_QUERY_UPDATE_TYPE;
+  userId: number;
+  queryId: string;
+  action: string | undefined;
+};
+
+function isTelegramUserId(id: unknown): id is number {
+  return isSafeInteger(id) && id > 0;
+}
+
+export function parseTelegramOwnerId(
+  value: string | undefined,
+): number | undefined {
+  const isDecimal = value !== undefined && DECIMAL_USER_ID_PATTERN.test(value);
+  if (!isDecimal) return;
+  const id = Number(value);
+  if (isTelegramUserId(id)) return id;
+}
+
+function privateUserId(chat: unknown, from: unknown): number | undefined {
+  if (!isRecord(chat) || !isRecord(from)) return;
+  const { id: chatId, type } = chat;
+  const { id: userId } = from;
+  const isPrivateChat = type === PRIVATE_CHAT_TYPE;
+  const isSameSender = isTelegramUserId(userId) && chatId === userId;
+  if (isPrivateChat && isSameSender) return userId;
+}
+
+function readMessageEvent(
+  message: Record<string, unknown>,
+): TelegramMenuEvent | undefined {
+  const { from, chat, text } = message;
+  const userId = privateUserId(chat, from);
+  if (userId === undefined || !isString(text)) return;
+  const [command] = text.split(COMMAND_SEPARATOR_PATTERN, 1);
+  const isMenuCommand = command === START_COMMAND || command === HELP_COMMAND;
+  if (isMenuCommand) return { type: MESSAGE_UPDATE_TYPE, userId, command };
+}
+
+export function readMenuEvent({
+  message,
+  callback_query: callback,
+}: Record<string, unknown>): TelegramMenuEvent | undefined {
+  if (isRecord(message)) return readMessageEvent(message);
+  if (!isRecord(callback)) return;
+
+  const { id: queryId, from, message: callbackMessage, data } = callback;
+  const isQueryId = isString(queryId) && queryId.length > 0;
+  if (!isQueryId || !isRecord(callbackMessage)) return;
+  const { chat } = callbackMessage;
+  const userId = privateUserId(chat, from);
+  if (userId === undefined) return;
+
+  const action = isString(data) ? data : undefined;
+  return { type: CALLBACK_QUERY_UPDATE_TYPE, userId, queryId, action };
+}

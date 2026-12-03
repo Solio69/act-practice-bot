@@ -17,11 +17,11 @@ import {
   REJECT_REDIRECTS,
 } from "../src/lib/http.ts";
 import { isRecord, isString } from "../src/lib/validation.ts";
-import { isBotApiSuccess } from "../src/telegram/bot-api-response.ts";
-import { botApiUrl } from "../src/telegram/bot-api-url.ts";
+import { callTelegramBotApi } from "../src/telegram/api.ts";
 import {
   BOT_API_METHOD,
   type BotApiMethod,
+  CALLBACK_QUERY_UPDATE_TYPE,
   MESSAGE_UPDATE_TYPE,
   TELEGRAM_ENV,
   WEBHOOK_SECRET_HEADER,
@@ -33,6 +33,7 @@ import {
   CLOUDFLARED_BIN_ENV,
   CLOUDFLARED_COMMAND,
   DEV_BOT_USERNAME,
+  DEV_COMMAND_MENU,
   DEV_RUNNER_COPY,
   DNS_ERROR_CODES,
   EDGE_RUNTIME_ARGS,
@@ -80,8 +81,9 @@ import {
 } from "./dev-telegram.constants.ts";
 
 const { POST } = HTTP_METHOD;
-const { BOT_TOKEN, WEBHOOK_SECRET } = TELEGRAM_ENV;
-const { GET_ME, GET_WEBHOOK_INFO, SET_WEBHOOK } = BOT_API_METHOD;
+const { BOT_TOKEN, OWNER_ID, WEBHOOK_SECRET } = TELEGRAM_ENV;
+const { GET_ME, GET_WEBHOOK_INFO, SET_MY_COMMANDS, SET_WEBHOOK } =
+  BOT_API_METHOD;
 const { abort, data: dataEvent, error: errorEvent, exit } = PROCESS_EVENT;
 const { BAD_GATEWAY, BAD_REQUEST, NOT_FOUND, PAYLOAD_TOO_LARGE, UNAUTHORIZED } =
   HTTP_STATUS;
@@ -90,6 +92,7 @@ const {
   wrongBot,
   webhookRejected,
   differentWebhook,
+  commandsRejected,
   missingToken,
   invalidSecret,
   processStartFailed,
@@ -137,27 +140,17 @@ async function telegramApi(
   request: typeof fetch,
 ): Promise<unknown> {
   try {
-    const response = await request(
-      botApiUrl(token, method),
-      {
-        method: POST,
-        headers: JSON_HEADERS,
-        body: JSON.stringify(body),
-        redirect: REJECT_REDIRECTS,
-        signal: requestSignal(signal),
-      },
+    return await callTelegramBotApi(
+      token,
+      method,
+      body,
+      requestSignal(signal),
+      request,
     );
-    const { ok: isHttpSuccess } = response;
-    const data: unknown = await response.json();
-    const isAccepted = isHttpSuccess && isBotApiSuccess(data);
-    if (isAccepted) {
-      const { result } = data;
-      return result;
-    }
   } catch {
     signal.throwIfAborted();
+    throw new DevRunnerError(apiRejected(method));
   }
-  throw new DevRunnerError(apiRejected(method));
 }
 
 export async function verifyDevBot(
@@ -183,13 +176,22 @@ export async function registerWebhook(
   signal: AbortSignal,
   request: typeof fetch = fetch,
 ): Promise<void> {
+  const commandsResult = await telegramApi(
+    token,
+    SET_MY_COMMANDS,
+    DEV_COMMAND_MENU,
+    signal,
+    request,
+  );
+  if (commandsResult !== true) throw new DevRunnerError(commandsRejected);
+
   const result = await telegramApi(
     token,
     SET_WEBHOOK,
     {
       url,
       secret_token: secret,
-      allowed_updates: [MESSAGE_UPDATE_TYPE],
+      allowed_updates: [MESSAGE_UPDATE_TYPE, CALLBACK_QUERY_UPDATE_TYPE],
     },
     signal,
     request,
@@ -268,6 +270,7 @@ function runProcess(
 ) {
   const env = { ...process.env };
   delete env[BOT_TOKEN];
+  delete env[OWNER_ID];
   delete env[WEBHOOK_SECRET];
 
   const child = spawn(executable, args, {
