@@ -58,5 +58,5 @@ Spec Kit. Перед правкой кода прочитай [конститу�
 `fix: 001-example-feature`. Pull request и выпуск выполняет пользователь.
 
 <!-- SPECKIT START -->
-Текущий план фичи [Первый вход и меню](specs/003-main-menu/plan.md).
+Текущий план фичи [Оформление справки ACT](specs/004-help-formatting/plan.md).
 <!-- SPECKIT END -->

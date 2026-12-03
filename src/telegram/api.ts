@@ -57,10 +57,14 @@ export function createTelegramBotApi(token: string) {
     );
 
   return {
-    async sendMessage(chatId: number, { text, replyMarkup }: MenuMessage) {
+    async sendMessage(
+      chatId: number,
+      { text, entities, replyMarkup }: MenuMessage,
+    ) {
       await request(SEND_MESSAGE, {
         chat_id: chatId,
         text,
+        entities,
         reply_markup: replyMarkup,
       });
     },

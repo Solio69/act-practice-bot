@@ -1,4 +1,6 @@
 import { isString } from "../lib/validation.ts";
+import { EMPTY_STRING } from "../telegram/constants.ts";
+import { BOLD_TEXT_ENTITY } from "../telegram/protocol.ts";
 import { DECK_ID, type DeckId } from "../types/deck.ts";
 import {
   MENU_CALLBACK,
@@ -14,7 +16,11 @@ const { ORIGINAL, TEST } = DECK_ID;
 const { INTRO, MAIN, HELP } = MENU_SCREEN;
 const { BACK, DRAW_RANDOM, RESET_CANCEL, RESET_CONFIRM } = MENU_CALLBACK;
 const {
-  aboutActOpening,
+  aboutActTitle,
+  aboutActNamePrefix,
+  aboutActFullName,
+  aboutActNameSuffix,
+  aboutActIntroduction,
   aboutActClosing,
   intro,
   main,
@@ -26,8 +32,13 @@ const {
   resetConfirmed,
   returnToMain,
 } = MENU_COPY;
-const { lineBreak, paragraphBreak, countSeparator, questionSeparator } =
-  MENU_LAYOUT;
+const {
+  lineBreak,
+  paragraphBreak,
+  countSeparator,
+  questionSeparator,
+  categoryLabelSeparator,
+} = MENU_LAYOUT;
 const { length: resetConfirmPrefixLength } = MENU_RESET_CONFIRM_PREFIX;
 
 export type MenuScreen = typeof MENU_SCREEN[keyof typeof MENU_SCREEN];
@@ -40,8 +51,15 @@ interface MenuButton {
   callback_data: MenuCallback;
 }
 
+interface MenuTextEntity {
+  type: typeof BOLD_TEXT_ENTITY;
+  offset: number;
+  length: number;
+}
+
 export interface MenuMessage {
   text: string;
+  entities?: readonly MenuTextEntity[];
   replyMarkup: { inline_keyboard: MenuButton[][] };
 }
 
@@ -58,23 +76,46 @@ const createButton = (text: string, callback: MenuCallback): MenuButton => ({
 });
 
 function selectCategories(deckId: DeckId) {
-  return MENU_CATEGORIES.map(({ callback, decks, question, description }) => ({
-    callback,
-    question,
-    description,
-    ...decks[deckId],
-  }));
+  return MENU_CATEGORIES.map(({ callback, decks, question, description }) => {
+    const { circle, name, count } = decks[deckId];
+    return {
+      callback,
+      question,
+      description,
+      name,
+      count,
+      labelPrefix: `${circle}${categoryLabelSeparator}`,
+    };
+  });
 }
 
 type MenuCategory = ReturnType<typeof selectCategories>[number];
 
-function renderAboutAct(categories: readonly MenuCategory[]): string {
-  const sections = categories.map(({ label, question, description }) =>
-    `${label}${questionSeparator}${question}${lineBreak}${description}`
-  );
-  return [...aboutActOpening, ...sections, aboutActClosing].join(
+function renderAboutAct(categories: readonly MenuCategory[]) {
+  let text = EMPTY_STRING;
+  const entities: MenuTextEntity[] = [];
+
+  function appendBold(fragment: string) {
+    const { length: offset } = text;
+    const { length } = fragment;
+    entities.push({ type: BOLD_TEXT_ENTITY, offset, length });
+    text = `${text}${fragment}`;
+  }
+
+  appendBold(aboutActTitle);
+  text = `${text}${paragraphBreak}${aboutActNamePrefix}`;
+  appendBold(aboutActFullName);
+  text = [`${text}${aboutActNameSuffix}`, ...aboutActIntroduction].join(
     paragraphBreak,
   );
+
+  for (const { labelPrefix, name, question, description } of categories) {
+    text = `${text}${paragraphBreak}${labelPrefix}`;
+    appendBold(name);
+    text = `${text}${questionSeparator}${question}${lineBreak}${description}`;
+  }
+
+  return { text: `${text}${paragraphBreak}${aboutActClosing}`, entities };
 }
 
 function renderDrawKeyboard(
@@ -83,8 +124,8 @@ function renderDrawKeyboard(
   const total = categories.reduce((sum, { count }) => sum + count, 0);
   return [
     [createButton(`${randomCard}${countSeparator}${total}`, DRAW_RANDOM)],
-    categories.map(({ label, count, callback }) =>
-      createButton(`${label}${countSeparator}${count}`, callback)
+    categories.map(({ labelPrefix, name, count, callback }) =>
+      createButton(`${labelPrefix}${name}${countSeparator}${count}`, callback)
     ),
   ];
 }
@@ -96,7 +137,7 @@ export function renderMenu(deckId: DeckId, screen: MenuScreen): MenuMessage {
     : renderDrawKeyboard(categories);
   const replyMarkup = { inline_keyboard: inlineKeyboard };
   if (screen === MAIN) return { text: main, replyMarkup };
-  if (screen === HELP) return { text: renderAboutAct(categories), replyMarkup };
+  if (screen === HELP) return { ...renderAboutAct(categories), replyMarkup };
 
   return { text: intro.join(paragraphBreak), replyMarkup };
 }
