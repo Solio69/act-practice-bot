@@ -1,7 +1,11 @@
 import { isString } from "../lib/validation.ts";
 import { EMPTY_STRING } from "../telegram/constants.ts";
 import { BOLD_TEXT_ENTITY } from "../telegram/protocol.ts";
-import type { CardCategory, CardRemaining } from "../types/card-catalog.ts";
+import type {
+  CardCategory,
+  CardMenuState,
+  CardRemaining,
+} from "../types/card-catalog.ts";
 import { DECK_ID, type DeckId } from "../types/deck.ts";
 import {
   MENU_CALLBACK,
@@ -16,8 +20,10 @@ import {
 
 const { ORIGINAL, TEST } = DECK_ID;
 const { INTRO, MAIN, HELP } = MENU_SCREEN;
-const { BACK, DRAW_RANDOM, RESET_CANCEL, RESET_CONFIRM } = MENU_CALLBACK;
+const { BACK, ACTIVE_CARD, DRAW_RANDOM, RESET_CANCEL, RESET_CONFIRM } =
+  MENU_CALLBACK;
 const {
+  activeCard,
   aboutActTitle,
   aboutActNamePrefix,
   aboutActFullName,
@@ -170,15 +176,21 @@ export function renderCardPhoto(
 export function renderMenu(
   deckId: DeckId,
   screen: MenuScreen,
-  remaining?: CardRemaining,
+  state?: CardMenuState,
 ): MenuMessage {
+  const { remaining, isActiveCardAvailable } = state ?? {};
   const categories = selectCategories(deckId, remaining);
-  const inlineKeyboard = screen === HELP
-    ? renderBackKeyboard()
-    : renderDrawKeyboard(categories);
-  const replyMarkup = { inline_keyboard: inlineKeyboard };
+  if (screen === HELP) {
+    return {
+      ...renderAboutAct(categories),
+      replyMarkup: { inline_keyboard: renderBackKeyboard() },
+    };
+  }
+  const keyboard = renderDrawKeyboard(categories);
+  const isActiveVisible = screen === MAIN && isActiveCardAvailable === true;
+  if (isActiveVisible) keyboard.push([createButton(activeCard, ACTIVE_CARD)]);
+  const replyMarkup = { inline_keyboard: keyboard };
   if (screen === MAIN) return { text: main, replyMarkup };
-  if (screen === HELP) return { ...renderAboutAct(categories), replyMarkup };
 
   return { text: intro.join(paragraphBreak), replyMarkup };
 }
@@ -215,12 +227,12 @@ export function renderResetPrompt(entryVersion: string | null): MenuMessage {
 export function renderResetResult(
   deckId: DeckId,
   isConfirmed: boolean,
-  remaining: CardRemaining,
+  state: CardMenuState,
 ): MenuMessage {
   const { text, replyMarkup } = renderMenu(
     deckId,
     isConfirmed ? INTRO : MAIN,
-    remaining,
+    state,
   );
   const notice = isConfirmed ? resetConfirmed : resetCancelled;
   return { text: `${notice}${paragraphBreak}${text}`, replyMarkup };

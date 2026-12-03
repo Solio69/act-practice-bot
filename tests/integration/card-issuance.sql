@@ -10,12 +10,25 @@ declare
   active_card_id text;
   last_card jsonb;
   deck_size integer;
+  empty_stock constant jsonb := '{"openness":0,"awareness":0,"engagement":0}';
 begin
   select * into strict test_case from pg_temp.act_issuance_test_case;
 
   if public.act_read_card_remaining(test_case.user_id, test_case.deck_id)
     is distinct from test_case.initial_remaining then
     raise exception 'A fresh deck must have its full stock';
+  end if;
+
+  if public.act_read_card_menu_state(test_case.user_id, test_case.deck_id)
+      is distinct from jsonb_build_object('remaining', test_case.initial_remaining,
+        'is_active_card_available', false)
+    or public.act_read_active_card(test_case.user_id, test_case.deck_id) is not null then
+    raise exception 'A fresh deck must show the full stock and no active card';
+  end if;
+
+  if exists (select 1 from public.act_card_progress
+    where telegram_user_id = test_case.user_id and deck_id = test_case.deck_id) then
+    raise exception 'Reading a fresh deck must not create progress';
   end if;
 
   first_draw := public.act_draw_card(test_case.user_id, test_case.deck_id,
@@ -27,6 +40,14 @@ begin
   if public.act_read_card_remaining(test_case.user_id, test_case.deck_id)
     is distinct from test_case.remaining_after_first then
     raise exception 'A category draw must consume its card from the shared pool';
+  end if;
+
+  if public.act_read_card_menu_state(test_case.user_id, test_case.deck_id)
+      is distinct from jsonb_build_object('remaining', test_case.remaining_after_first,
+        'is_active_card_available', true)
+    or public.act_read_active_card(test_case.user_id, test_case.deck_id)
+      is distinct from first_draw then
+    raise exception 'The menu and active card must both reflect the first draw';
   end if;
 
   second_draw := public.act_draw_card(test_case.user_id, test_case.deck_id,
@@ -45,6 +66,14 @@ begin
   remaining_after_second := public.act_read_card_remaining(test_case.user_id, test_case.deck_id);
   if remaining_after_second is distinct from expected_after_second then
     raise exception 'A general draw must decrement only the selected category';
+  end if;
+
+  if public.act_read_active_card(test_case.user_id, test_case.deck_id)
+      is distinct from second_draw
+    or public.act_read_card_menu_state(test_case.user_id, test_case.deck_id)
+      is distinct from jsonb_build_object('remaining', expected_after_second,
+        'is_active_card_available', true) then
+    raise exception 'Reading the new active card must preserve the entire stock';
   end if;
 
   if public.act_draw_card(test_case.user_id, test_case.deck_id,
@@ -77,9 +106,19 @@ begin
     raise exception 'Empty and replayed draws must preserve the latest active card';
   end if;
 
+  if public.act_read_active_card(test_case.user_id, test_case.deck_id)
+    is distinct from second_draw then
+    raise exception 'Repeated access must return the latest active card after draw replay';
+  end if;
+
   if (select count(*) from public.act_issued_cards
     where telegram_user_id = test_case.user_id and deck_id = test_case.deck_id) <> 2 then
     raise exception 'Only two draws may consume stock';
+  end if;
+
+  if (select count(*) from public.act_card_draw_receipts
+    where telegram_user_id = test_case.user_id and deck_id = test_case.deck_id) <> 3 then
+    raise exception 'Reading the active card must not create draw receipts';
   end if;
 
   if public.act_read_card_remaining(test_case.other_user_id, test_case.deck_id)
@@ -89,10 +128,29 @@ begin
     raise exception 'The pool must stay independent across users and decks';
   end if;
 
+  if public.act_read_active_card(test_case.other_user_id, test_case.deck_id) is not null
+    or public.act_read_active_card(test_case.user_id, test_case.other_deck_id) is not null
+    or public.act_read_card_menu_state(test_case.other_user_id, test_case.deck_id)
+      is distinct from jsonb_build_object('remaining', test_case.remaining_after_import,
+        'is_active_card_available', false)
+    or public.act_read_card_menu_state(test_case.user_id, test_case.other_deck_id)
+      is distinct from jsonb_build_object('remaining', test_case.other_deck_remaining,
+        'is_active_card_available', false) then
+    raise exception 'The active card and menu must be isolated by user and deck';
+  end if;
+
   other_deck_draw := public.act_draw_card(test_case.user_id, test_case.other_deck_id,
     test_case.first_update, test_case.category);
   if other_deck_draw ->> 'deck_id' is distinct from test_case.other_deck_id then
     raise exception 'The receipt key must distinguish decks even for matching update IDs';
+  end if;
+
+  if other_deck_draw ->> 'id' is distinct from first_draw ->> 'id'
+    or public.act_read_active_card(test_case.user_id, test_case.other_deck_id)
+      is distinct from other_deck_draw
+    or public.act_read_active_card(test_case.user_id, test_case.deck_id)
+      is distinct from second_draw then
+    raise exception 'Matching catalog IDs must resolve to the requested deck';
   end if;
 
   select count(*) into deck_size from public.act_cards where deck_id = test_case.deck_id;
@@ -108,7 +166,7 @@ begin
   if public.act_draw_card(test_case.other_user_id, test_case.deck_id, deck_size + 1, null)
       is not null
     or public.act_read_card_remaining(test_case.other_user_id, test_case.deck_id)
-      is distinct from '{"openness":0,"awareness":0,"engagement":0}'::jsonb then
+      is distinct from empty_stock then
     raise exception 'An exhausted general draw must keep the entire stock at zero';
   end if;
 
@@ -118,6 +176,14 @@ begin
       and progress.deck_id = test_case.deck_id;
   if active_card_id is distinct from last_card ->> 'id' then
     raise exception 'An exhausted general draw must preserve the final card';
+  end if;
+
+  if public.act_read_active_card(test_case.other_user_id, test_case.deck_id)
+      is distinct from last_card
+    or public.act_read_card_menu_state(test_case.other_user_id, test_case.deck_id)
+      is distinct from jsonb_build_object('remaining', empty_stock,
+        'is_active_card_available', true) then
+    raise exception 'The final card must remain available when the deck is exhausted';
   end if;
 end;
 $$;
@@ -141,6 +207,20 @@ begin
     begin
       perform public.act_read_card_remaining(request.user_id, request.deck_id);
       raise exception 'Read accepted an invalid request. Case %', request.scenario;
+    exception when invalid_parameter_value then
+      null;
+    end;
+
+    begin
+      perform public.act_read_card_menu_state(request.user_id, request.deck_id);
+      raise exception 'Menu accepted an invalid request. Case %', request.scenario;
+    exception when invalid_parameter_value then
+      null;
+    end;
+
+    begin
+      perform public.act_read_active_card(request.user_id, request.deck_id);
+      raise exception 'Active card accepted an invalid request. Case %', request.scenario;
     exception when invalid_parameter_value then
       null;
     end;
@@ -175,7 +255,9 @@ begin
 
   foreach private_rpc in array array[
     'public.act_draw_card(bigint,text,bigint,text)'::regprocedure,
-    'public.act_read_card_remaining(bigint,text)'::regprocedure
+    'public.act_read_card_remaining(bigint,text)'::regprocedure,
+    'public.act_read_card_menu_state(bigint,text)'::regprocedure,
+    'public.act_read_active_card(bigint,text)'::regprocedure
   ] loop
     select role_name into blocked_role
       from unnest(client_roles) as roles(role_name)

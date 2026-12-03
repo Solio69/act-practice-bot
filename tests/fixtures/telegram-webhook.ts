@@ -1,4 +1,6 @@
 import { HTTP_METHOD } from "../../src/lib/http.ts";
+
+import { cardPngExtension, cardPngSamples } from "./card-png.ts";
 import {
   back,
   drawCallbacks,
@@ -307,20 +309,20 @@ const deckDrawCases = [
     },
   },
 ] as const;
-const pngMimeType = "image/png";
-const syntheticHash =
-  "67fe8c8e74e0bb354b85881b1d132313eed68b8eaff5f970a0609550944519a0";
-const syntheticPng = Uint8Array.fromBase64(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGM4EaX8HwAFeAJFKDNdBQAAAABJRU5ErkJggg==",
-);
-export const issuedCardPng = new Blob([syntheticPng], { type: pngMimeType });
+const { initial, revised } = cardPngSamples;
+const pngByCategory = {
+  [openness]: initial,
+  [awareness]: revised,
+  [engagement]: initial,
+};
 const { replyMarkup: cardReplyMarkup } = menuReplies.testHelpMenu;
 export const drawCases = deckDrawCases.flatMap((deck, deckIndex) => {
   const { deckId, chat, from, config, ids, captions } = deck;
   const { id: userId } = from;
   return drawButtons.map(({ action, filter, category }, index) => {
     const id = ids[category];
-    const storagePath = `${deckId}/${id}/${syntheticHash}.png`;
+    const { photo, hash } = pngByCategory[category];
+    const storagePath = `${deckId}/${id}/${hash}${cardPngExtension}`;
     const updateId = firstDrawUpdateId + deckIndex * drawButtons.length + index;
     return {
       title:
@@ -334,13 +336,19 @@ export const drawCases = deckDrawCases.flatMap((deck, deckIndex) => {
       card: { deck_id: deckId, id, category, storage_path: storagePath },
       photo: {
         chatId: userId,
-        photo: issuedCardPng,
+        photo,
         caption: captions[category],
         replyMarkup: cardReplyMarkup,
       },
     };
   });
 });
+export const issuedCardImages = new Map(
+  drawCases.map(({ card: { storage_path }, photo: { photo } }) => [
+    storage_path,
+    photo,
+  ]),
+);
 
 const remaining = { openness: 0, awareness: 5, engagement: 7 };
 const currentMainMenu = {
@@ -360,10 +368,23 @@ const { testOnboarding } = menuReplies;
 const { replyMarkup: currentReplyMarkup } = currentMainMenu;
 const currentIntro = { ...testOnboarding, replyMarkup: currentReplyMarkup };
 const currentConfirmed = { ...confirmed, replyMarkup: currentReplyMarkup };
+const activeCardAction = "menu:active-card";
+const activeCardButton = {
+  text: "🃏 Активная карта",
+  callback_data: activeCardAction,
+};
+const currentMainWithActive = {
+  ...currentMainMenu,
+  replyMarkup: {
+    inline_keyboard: [...currentReplyMarkup.inline_keyboard, [
+      activeCardButton,
+    ]],
+  },
+};
 const cardBackUpdateId = 32;
 const cardMessageId = 48;
 export const currentMenuCase = {
-  config: { remaining },
+  config: { remaining, activeCard: drawCases[0].card },
   cardBack: {
     update_id: cardBackUpdateId,
     callback_query: {
@@ -372,7 +393,7 @@ export const currentMenuCase = {
       data: back,
     },
   },
-  menu: { chatId, ...currentMainMenu },
+  menu: { chatId, ...currentMainWithActive },
   intro: { chatId, ...currentIntro },
   confirmed: {
     chatId,
@@ -382,9 +403,68 @@ export const currentMenuCase = {
   cancelled: {
     chatId,
     messageId: resetPromptMessageId,
-    ...currentMainMenu,
+    ...currentMainWithActive,
     text: `Сброс отменён\n\n${currentMainMenu.text}`,
   },
+};
+const activeCardUpdateId = 34;
+export const activeCardCases = deckDrawCases.map(({ deckId }, deckIndex) => {
+  const first = drawCases[deckIndex * drawButtons.length];
+  const next = drawCases[deckIndex * drawButtons.length + 2];
+  const { callback_query: firstDrawCallback } = first.update;
+  const { userId } = first.draw;
+  const menuMessage = {
+    ...firstDrawCallback.message,
+    message_id: cardMessageId,
+  };
+  const activeCallback = {
+    ...firstDrawCallback,
+    message: menuMessage,
+    data: activeCardAction,
+  };
+  const updateId = activeCardUpdateId + deckIndex;
+  return {
+    title: `старая кнопка показывает текущую активную карту колоды ${deckId}`,
+    first,
+    next,
+    config: {
+      ...first.config,
+      issuedCard: first.card,
+      subsequentCard: next.card,
+    },
+    entry: { userId, deckId },
+    show: { update_id: updateId, callback_query: activeCallback },
+    showBeforeNextDraw: {
+      update_id: updateId + deckDrawCases.length,
+      callback_query: activeCallback,
+    },
+    showAgain: {
+      update_id: updateId + 2 * deckDrawCases.length,
+      callback_query: activeCallback,
+    },
+  };
+});
+const [testActive, ownerActive] = activeCardCases;
+const { show: ownerShow } = ownerActive;
+const { callback_query: ownerCallback } = ownerShow;
+export const activeCardFailures = {
+  empty: {
+    config: {},
+    show: ownerShow,
+    entry: { userId: ownerId, deckId: testDeckId },
+  },
+  wrongDeck: {
+    config: { activeCard: ownerActive.first.card },
+    show: ownerShow,
+  },
+  group: {
+    ...ownerShow,
+    callback_query: {
+      ...ownerCallback,
+      message: { chat: { id: groupId, type: groupChatType } },
+    },
+  },
+  read: { ...testActive.first.config, isActiveReadAvailable: false },
 };
 export const issuanceFailures = {
   empty: { issuedCard: null },
@@ -394,6 +474,18 @@ export const issuanceFailures = {
   photo: { isFirstPhotoAvailable: false },
   storageError: "Card image unavailable",
 };
+export const activeDeliveryFailures = [
+  {
+    title: "повтор просмотра после отказа Storage",
+    config: issuanceFailures.image,
+    attempts: 1,
+  },
+  {
+    title: "повтор просмотра после отказа Telegram",
+    config: issuanceFailures.photo,
+    attempts: 2,
+  },
+];
 export function post(update: unknown, token = testWebhookSecret) {
   return new Request(webhookUrl, {
     method: POST,

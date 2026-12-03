@@ -1,4 +1,6 @@
 import { HTTP_STATUS } from "../../src/lib/http.ts";
+
+import { cardPngMimeType, cardPngSamples } from "./card-png.ts";
 import { menuReplies, resetReplies } from "./menu.ts";
 import { resetEntries, resetPromptMessageId } from "./telegram-webhook.ts";
 import { expectedBotApiMethod, testBotApiUrl } from "./telegram.ts";
@@ -32,8 +34,8 @@ const notModified = {
 const successfulResponse = { ok: true };
 const sendPhotoMethod = "sendPhoto";
 const photoUrl = `${testBotApiUrl}${sendPhotoMethod}`;
-const photoPng = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
-const photoMimeType = "image/png";
+const { initial } = cardPngSamples;
+const { bytes, photo } = initial;
 const photoFileName = "card.png";
 const photoCaption = "Сделай паузу";
 const showAboveMedia = "true";
@@ -64,7 +66,7 @@ export const sendHelpRequest = {
 export const sendPhotoRequest = {
   chatId,
   message: {
-    photo: new Blob([photoPng], { type: photoMimeType }),
+    photo,
     caption: photoCaption,
     replyMarkup: returnToMainMarkup,
   },
@@ -76,8 +78,8 @@ export const sendPhotoRequest = {
     show_caption_above_media: showAboveMedia,
   },
   fileName: photoFileName,
-  fileType: photoMimeType,
-  fileBytes: photoPng,
+  fileType: cardPngMimeType,
+  fileBytes: bytes,
   response: successfulResponse,
 };
 

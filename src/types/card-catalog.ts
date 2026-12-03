@@ -22,3 +22,8 @@ export type IssuedCard = Pick<
 >;
 
 export type CardRemaining = Readonly<Record<CardCategory, number>>;
+
+export interface CardMenuState {
+  remaining: CardRemaining;
+  isActiveCardAvailable: boolean;
+}

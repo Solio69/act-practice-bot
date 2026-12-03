@@ -20,7 +20,7 @@ import {
 } from "../services/menu.ts";
 import type {
   CardCategory,
-  CardRemaining,
+  CardMenuState,
   IssuedCard,
 } from "../types/card-catalog.ts";
 import type { DeckId } from "../types/deck.ts";
@@ -43,7 +43,7 @@ const {
   SERVICE_UNAVAILABLE,
   UNAUTHORIZED,
 } = HTTP_STATUS;
-const { BACK, RESET_CONFIRM } = MENU_CALLBACK;
+const { ACTIVE_CARD, BACK, RESET_CONFIRM } = MENU_CALLBACK;
 const { resetPrompt } = MENU_COPY;
 const { INTRO, MAIN, HELP } = MENU_SCREEN;
 const { staleReset } = TELEGRAM_COPY;
@@ -74,7 +74,11 @@ export interface WebhookDependencies {
     deckId: DeckId,
     entryVersion: string,
   ) => Promise<boolean>;
-  readRemaining: (userId: number, deckId: DeckId) => Promise<CardRemaining>;
+  readMenuState: (userId: number, deckId: DeckId) => Promise<CardMenuState>;
+  readActiveCard: (
+    userId: number,
+    deckId: DeckId,
+  ) => Promise<IssuedCard | null>;
   drawCard: (
     userId: number,
     deckId: DeckId,
@@ -103,7 +107,8 @@ export function createWebhookHandler(
     registerStart,
     readStartVersion,
     resetStart,
-    readRemaining,
+    readMenuState,
+    readActiveCard,
     drawCard,
     readCardImage,
     sendCardPhoto,
@@ -114,8 +119,8 @@ export function createWebhookHandler(
 ) {
   const expectedSecret = encoder.encode(secret);
   const { length: expectedSecretLength } = expectedSecret;
-  const readMenuRemaining = (userId: number, deckId: DeckId) =>
-    readRemaining(userId, deckId).catch(() => undefined);
+  const tryReadMenuState = (userId: number, deckId: DeckId) =>
+    readMenuState(userId, deckId).catch(() => undefined);
 
   async function respondWithCallbackAnswer(
     queryId: string,
@@ -160,13 +165,13 @@ export function createWebhookHandler(
       return respond(OK);
     }
 
-    const remaining = await readMenuRemaining(userId, deckId);
-    if (remaining === undefined) return respond(SERVICE_UNAVAILABLE);
+    const state = await tryReadMenuState(userId, deckId);
+    if (state === undefined) return respond(SERVICE_UNAVAILABLE);
     const isFirstStart = await registerStart(userId, deckId, updateId)
       .catch(() => undefined);
     if (isFirstStart === undefined) return respond(SERVICE_UNAVAILABLE);
     const screen = isFirstStart ? INTRO : MAIN;
-    await sendMessage(userId, renderMenu(deckId, screen, remaining));
+    await sendMessage(userId, renderMenu(deckId, screen, state));
     return respond(OK);
   }
 
@@ -183,26 +188,24 @@ export function createWebhookHandler(
     const isStale = isResetComplete === false;
     return respondWithCallbackAnswer(queryId, async () => {
       if (!isResetComplete) return respond(isStale ? OK : SERVICE_UNAVAILABLE);
-      const remaining = await readMenuRemaining(userId, deckId);
-      if (remaining === undefined) return respond(SERVICE_UNAVAILABLE);
+      const state = await tryReadMenuState(userId, deckId);
+      if (state === undefined) return respond(SERVICE_UNAVAILABLE);
       await editMessage(
         userId,
         messageId,
-        renderResetResult(deckId, isConfirmed, remaining),
+        renderResetResult(deckId, isConfirmed, state),
       );
       return respond(OK);
     }, isStale ? staleReset : undefined);
   }
 
-  function respondToDraw(
+  function respondWithCard(
     { userId, queryId }: MenuCallbackEvent,
     deckId: DeckId,
-    updateId: number,
-    selection: CardCategory | null,
+    loadCard: () => Promise<IssuedCard | null>,
   ): Promise<Response> {
     return respondWithCallbackAnswer(queryId, async () => {
-      const card = await drawCard(userId, deckId, updateId, selection)
-        .catch(() => undefined);
+      const card = await loadCard().catch(() => undefined);
       if (card === undefined) return respond(SERVICE_UNAVAILABLE);
       if (card === null) return respond(OK);
       const { deck_id: cardDeck, category, storage_path: path } = card;
@@ -227,7 +230,18 @@ export function createWebhookHandler(
     }
     const selection = readDrawCategory(action);
     if (selection !== undefined) {
-      return await respondToDraw(event, deckId, updateId, selection);
+      return await respondWithCard(
+        event,
+        deckId,
+        () => drawCard(userId, deckId, updateId, selection),
+      );
+    }
+    if (action === ACTIVE_CARD) {
+      return await respondWithCard(
+        event,
+        deckId,
+        () => readActiveCard(userId, deckId),
+      );
     }
     if (action !== BACK) {
       await answerCallback(queryId);
@@ -235,9 +249,9 @@ export function createWebhookHandler(
     }
 
     return respondWithCallbackAnswer(queryId, async () => {
-      const remaining = await readMenuRemaining(userId, deckId);
-      if (remaining === undefined) return respond(SERVICE_UNAVAILABLE);
-      await sendMessage(userId, renderMenu(deckId, MAIN, remaining));
+      const state = await tryReadMenuState(userId, deckId);
+      if (state === undefined) return respond(SERVICE_UNAVAILABLE);
+      await sendMessage(userId, renderMenu(deckId, MAIN, state));
       return respond(OK);
     });
   }

@@ -1,5 +1,7 @@
 import { join, resolve } from "node:path";
 
+import { cardPngExtension, cardPngSamples } from "./card-png.ts";
+
 const projectName = "ACT практики бот";
 export const projectRoot = resolve("fixture-vault", projectName);
 const decks = {
@@ -43,16 +45,9 @@ const groups = [
   },
 ] as const;
 
-const originalPng = Uint8Array.fromBase64(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGM4EaX8HwAFeAJFKDNdBQAAAABJRU5ErkJggg==",
-);
-const originalHash =
-  "67fe8c8e74e0bb354b85881b1d132313eed68b8eaff5f970a0609550944519a0";
-const replacementPng = Uint8Array.fromBase64(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNQjjrxHwAELgJFuNVmlAAAAABJRU5ErkJggg==",
-);
-const replacementHash =
-  "cc956aca49768f763fef7a8cd47bd0449af05e7fd05bb20f05ccbf3f8f5a96db";
+const { initial, revised } = cardPngSamples;
+const { bytes: originalPng, hash: originalHash } = initial;
+const { bytes: replacementPng, hash: replacementHash } = revised;
 const invalidPng = Uint8Array.of(0, 1, 2);
 const iendChunkLength = 12;
 const truncatedPng = originalPng.slice(0, -iendChunkLength);
@@ -62,7 +57,6 @@ const corruptedPng = originalPng.with(
   originalPng[idatDataOffset] ^ 1,
 );
 const fileNodeType = "file";
-const pngExtension = ".png";
 const nodeBounds = { x: 0, y: 0, width: 720, height: 1080 };
 const cardNodes = { original: [], test: [] } as Record<
   FixtureDeck,
@@ -76,7 +70,7 @@ function buildCardGroup(group: (typeof groups)[number]) {
     const id = `${prefix}${String(index + 1).padStart(2, "0")}`;
     const title = `Учебный пример ${id} - проверка импорта`;
     const filenamePrefix = "label" in group ? group.label : id;
-    const basename = `${filenamePrefix} - ${title}${pngExtension}`;
+    const basename = `${filenamePrefix} - ${title}${cardPngExtension}`;
     const file = `${folder}/${basename}`;
     cardNodes[deck].push({
       id: `${nodePrefix}${id}`,
@@ -91,7 +85,7 @@ function buildCardGroup(group: (typeof groups)[number]) {
         id,
         title,
         category,
-        storage_path: `${deck}/${id}/${originalHash}${pngExtension}`,
+        storage_path: `${deck}/${id}/${originalHash}${cardPngExtension}`,
       },
       png: originalPng,
     };
@@ -207,7 +201,7 @@ export const invalidCatalogSources = [
 const firstTestCard = cardImports.find(({ entry: { deck_id } }) =>
   deck_id === "test"
 )!;
-const editedStoragePath = `test/O01/${replacementHash}${pngExtension}`;
+const editedStoragePath = `test/O01/${replacementHash}${cardPngExtension}`;
 export const updatedPngSource = {
   source: {
     canvases,

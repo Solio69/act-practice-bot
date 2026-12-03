@@ -12,6 +12,9 @@ import type { DeckId } from "../../src/types/deck.ts";
 import { menuReplies, resetReplies, resetVersion } from "../fixtures/menu.ts";
 import {
   acknowledged,
+  activeCardCases,
+  activeCardFailures,
+  activeDeliveryFailures,
   backCalls,
   callbackError,
   callbackUnavailable,
@@ -30,7 +33,7 @@ import {
   helpFromOnboarding,
   initialRemaining,
   issuanceFailures,
-  issuedCardPng,
+  issuedCardImages,
   noCalls,
   noStartEntry,
   originalDeckConfigured,
@@ -111,6 +114,9 @@ const {
 
 type MenuEntry = { userId: number; deckId: DeckId };
 
+const readPhotoBytes = async ({ photo }: CardPhoto) =>
+  new Uint8Array(await photo.arrayBuffer());
+
 function setup(
   {
     isDatabaseReady = true,
@@ -119,12 +125,15 @@ function setup(
     isFirstEditAvailable = true,
     isRemainingAvailable = true,
     isDrawAvailable = true,
+    isActiveReadAvailable = true,
     isFirstImageAvailable = true,
     isFirstPhotoAvailable = true,
     ownerId,
     startVersion = resetVersion,
     remaining,
     issuedCard = sampleDraw.card,
+    activeCard = null,
+    subsequentCard = issuedCard,
   }: {
     isDatabaseReady?: boolean;
     isSendAvailable?: boolean;
@@ -132,12 +141,15 @@ function setup(
     isFirstEditAvailable?: boolean;
     isRemainingAvailable?: boolean;
     isDrawAvailable?: boolean;
+    isActiveReadAvailable?: boolean;
     isFirstImageAvailable?: boolean;
     isFirstPhotoAvailable?: boolean;
     ownerId?: number;
     startVersion?: string | null;
     remaining?: CardRemaining;
     issuedCard?: IssuedCard | null;
+    activeCard?: IssuedCard | null;
+    subsequentCard?: IssuedCard | null;
   } = {},
 ) {
   const calls: string[] = [];
@@ -147,6 +159,7 @@ function setup(
   const startVersionReads: MenuEntry[] = [];
   const startResets: (MenuEntry & { version: string })[] = [];
   const remainingReads: MenuEntry[] = [];
+  const activeCardReads: MenuEntry[] = [];
   const draws:
     (MenuEntry & { updateId: number; category: CardCategory | null })[] = [];
   const imageReads: string[] = [];
@@ -154,11 +167,21 @@ function setup(
   const callbackAnswers: { queryId: string; text?: string }[] = [];
   const firstUpdates = new Map<number, number>();
   let currentStartVersion = startVersion;
+  let currentActiveCard = activeCard;
   const issuanceDependencies = {
-    readRemaining: (userId: number, deckId: DeckId) => {
+    readMenuState: (userId: number, deckId: DeckId) => {
       remainingReads.push({ userId, deckId });
       return isRemainingAvailable
-        ? Promise.resolve(remaining ?? initialRemaining[deckId])
+        ? Promise.resolve({
+          remaining: remaining ?? initialRemaining[deckId],
+          isActiveCardAvailable: currentActiveCard !== null,
+        })
+        : Promise.reject(new Error(databaseError));
+    },
+    readActiveCard: (userId: number, deckId: DeckId) => {
+      activeCardReads.push({ userId, deckId });
+      return isActiveReadAvailable
+        ? Promise.resolve(currentActiveCard)
         : Promise.reject(new Error(databaseError));
     },
     drawCard: (
@@ -167,17 +190,20 @@ function setup(
       updateId: number,
       category: CardCategory | null,
     ) => {
+      const card = draws.length === 0 ? issuedCard : subsequentCard;
       draws.push({ userId, deckId, updateId, category });
-      return isDrawAvailable
-        ? Promise.resolve(issuedCard)
-        : Promise.reject(new Error(databaseError));
+      if (!isDrawAvailable) return Promise.reject(new Error(databaseError));
+      if (card !== null) currentActiveCard = card;
+      return Promise.resolve(card);
     },
     readCardImage: (path: string) => {
       imageReads.push(path);
+      const photo = issuedCardImages.get(path);
       const isAvailable = isFirstImageAvailable || imageReads.length > 1;
-      return isAvailable
-        ? Promise.resolve(issuedCardPng)
-        : Promise.reject(new Error(storageError));
+      if (!isAvailable || !photo) {
+        return Promise.reject(new Error(storageError));
+      }
+      return Promise.resolve(photo);
     },
     sendCardPhoto: (chatId: number, photo: CardPhoto) => {
       photos.push({ ...photo, chatId });
@@ -243,6 +269,7 @@ function setup(
     startVersionReads,
     startResets,
     remainingReads,
+    activeCardReads,
     draws,
     imageReads,
     photos,
@@ -452,6 +479,113 @@ Deno.test("ошибка подтверждения нажатия не меша�
   assert.equal((await handle(post(sampleDraw.update))).status, ok);
   assert.deepEqual(photos, [sampleDraw.photo]);
 });
+
+for (
+  const {
+    title,
+    config,
+    first,
+    next,
+    entry,
+    show,
+    showBeforeNextDraw,
+    showAgain,
+  } of activeCardCases
+) {
+  Deno.test(title, async () => {
+    const { handle, draws, activeCardReads, photos, imageReads, edits } = setup(
+      config,
+    );
+    assert.equal((await handle(post(first.update))).status, ok);
+    assert.equal((await handle(post(show))).status, ok);
+    assert.equal((await handle(post(showBeforeNextDraw))).status, ok);
+    assert.equal((await handle(post(next.update))).status, ok);
+    assert.equal((await handle(post(showAgain))).status, ok);
+    assert.deepEqual(draws, [first.draw, next.draw]);
+    assert.deepEqual(activeCardReads, [entry, entry, entry]);
+    const expectedPhotos = [
+      first.photo,
+      first.photo,
+      first.photo,
+      next.photo,
+      next.photo,
+    ];
+    assert.deepEqual(photos, expectedPhotos);
+    assert.deepEqual(
+      await Promise.all(photos.map(readPhotoBytes)),
+      await Promise.all(expectedPhotos.map(readPhotoBytes)),
+    );
+    assert.notDeepEqual(
+      await readPhotoBytes(first.photo),
+      await readPhotoBytes(next.photo),
+    );
+    const { storage_path: firstPath } = first.card;
+    const { storage_path: nextPath } = next.card;
+    assert.deepEqual(imageReads, [
+      firstPath,
+      firstPath,
+      firstPath,
+      nextPath,
+      nextPath,
+    ]);
+    assert.deepEqual(edits, []);
+  });
+}
+
+Deno.test("старая кнопка проверяет доступ заново и без карты подтверждает только нажатие", async () => {
+  const { empty, wrongDeck, group } = activeCardFailures;
+  const {
+    handle,
+    callbackAnswers,
+    activeCardReads,
+    draws,
+    imageReads,
+    photos,
+  } = setup(empty.config);
+  assert.equal((await handle(post(group))).status, ok);
+  assert.deepEqual(activeCardReads, []);
+  assert.equal((await handle(post(empty.show))).status, ok);
+  assert.deepEqual(activeCardReads, [empty.entry]);
+  assert.deepEqual(callbackAnswers, [acknowledged]);
+  assert.deepEqual(draws, []);
+  assert.deepEqual(imageReads, []);
+  assert.deepEqual(photos, []);
+
+  const mismatched = setup(wrongDeck.config);
+  assert.equal(
+    (await mismatched.handle(post(wrongDeck.show))).status,
+    serviceUnavailable,
+  );
+  assert.deepEqual(mismatched.activeCardReads, [empty.entry]);
+  assert.deepEqual(mismatched.imageReads, []);
+});
+
+Deno.test("ошибка чтения активной карты возвращает 503 без обращения в Storage", async () => {
+  const [{ show, entry }] = activeCardCases;
+  const { read } = activeCardFailures;
+  const { handle, activeCardReads, imageReads, draws } = setup(read);
+  assert.equal((await handle(post(show))).status, serviceUnavailable);
+  assert.deepEqual(activeCardReads, [entry]);
+  assert.deepEqual(imageReads, []);
+  assert.deepEqual(draws, []);
+});
+
+for (const { title, config, attempts } of activeDeliveryFailures) {
+  Deno.test(title, async () => {
+    const [{ show, entry, first: { card, photo } }] = activeCardCases;
+    const { handle, activeCardReads, imageReads, photos, draws } = setup({
+      ...config,
+      activeCard: card,
+    });
+    assert.equal((await handle(post(show))).status, badGateway);
+    assert.equal((await handle(post(show))).status, ok);
+    const { storage_path: path } = card;
+    assert.deepEqual(activeCardReads, [entry, entry]);
+    assert.deepEqual(imageReads, [path, path]);
+    assert.deepEqual(photos, Array.from({ length: attempts }, () => photo));
+    assert.deepEqual(draws, []);
+  });
+}
 
 Deno.test("при повторном входе и возврате из справки или карты показываются текущие остатки", async () => {
   const { handle, messages, remainingReads } = setup(currentRemainingConfig);

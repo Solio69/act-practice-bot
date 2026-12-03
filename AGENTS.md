@@ -58,5 +58,5 @@ Spec Kit. Перед правкой кода прочитай [конститу�
 `fix: 001-example-feature`. Pull request и выпуск выполняет пользователь.
 
 <!-- SPECKIT START -->
-Текущий план фичи [Выдача карты и остатки](specs/006-card-issuance/plan.md).
+Текущий план фичи [Возврат к активной карте](specs/007-active-card/plan.md).
 <!-- SPECKIT END -->

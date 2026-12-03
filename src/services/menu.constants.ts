@@ -10,6 +10,7 @@ export const MENU_SCREEN = {
 
 export const MENU_CALLBACK = {
   BACK: "menu:back",
+  ACTIVE_CARD: "menu:active-card",
   RESET_CANCEL: "menu:reset:cancel",
   RESET_CONFIRM: "menu:reset:confirm",
   DRAW_RANDOM: "menu:draw:random",
@@ -37,6 +38,7 @@ export const MENU_LAYOUT = {
 
 const { lineBreak } = MENU_LAYOUT;
 const menuTitle = "Карты ACT";
+const activeCard = "🃏 Активная карта";
 
 export const MENU_COPY = {
   intro: [
@@ -53,6 +55,7 @@ export const MENU_COPY = {
   resetCancelled: "Сброс отменён",
   resetConfirmed: "Прогресс сброшен.",
   randomCard: "🎲 Случайная карта",
+  activeCard,
   returnToMain: "🏠 Главное меню",
   unknownCategory: "Категория карты отсутствует в настройках меню.",
   aboutActTitle: "Что такое ACT",
@@ -65,7 +68,7 @@ export const MENU_COPY = {
     "В колоде три группы практик. У каждой группы свой вопрос.",
   ],
   aboutActClosing:
-    "В главном меню нажми «Случайная карта» или выбери одну из трёх категорий. Прочитай практику и попробуй её в подходящий момент дня. Чтобы вернуться к ней позже, нажми «🃏 Активная карта».",
+    `В главном меню нажми «Случайная карта» или выбери одну из трёх категорий. Прочитай практику и попробуй её в подходящий момент дня. Чтобы вернуться к ней позже, нажми «${activeCard}».`,
 } as const;
 
 const awarenessCircle = "🔵";
