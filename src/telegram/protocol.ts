@@ -2,6 +2,7 @@ export const BOT_API_BASE_URL = "https://api.telegram.org/bot";
 
 export const START_COMMAND = "/start";
 export const HELP_COMMAND = "/help";
+export const RESET_COMMAND = "/reset";
 export const PRIVATE_CHAT_TYPE = "private";
 export const MESSAGE_UPDATE_TYPE = "message";
 export const CALLBACK_QUERY_UPDATE_TYPE = "callback_query";
@@ -9,6 +10,7 @@ export const WEBHOOK_SECRET_HEADER = "x-telegram-bot-api-secret-token";
 
 export const BOT_API_METHOD = {
   ANSWER_CALLBACK_QUERY: "answerCallbackQuery",
+  EDIT_MESSAGE_TEXT: "editMessageText",
   GET_ME: "getMe",
   GET_WEBHOOK_INFO: "getWebhookInfo",
   SEND_MESSAGE: "sendMessage",

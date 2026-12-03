@@ -1,5 +1,15 @@
 import { HTTP_METHOD } from "../../src/lib/http.ts";
-import { back, drawRandom, originalDeckId, testDeckId } from "./menu.ts";
+import {
+  back,
+  drawRandom,
+  helpCommand,
+  menuReplies,
+  originalDeckId,
+  resetCallbacks,
+  resetReplies,
+  resetVersion,
+  testDeckId,
+} from "./menu.ts";
 import { secretHeader, testWebhookSecret, webhookPath } from "./telegram.ts";
 
 const { GET, POST } = HTTP_METHOD;
@@ -7,7 +17,7 @@ const localOrigin = "http://localhost";
 const webhookUrl = `${localOrigin}${webhookPath}`;
 const malformedBody = "{";
 const startCommand = "/start";
-const helpCommand = "/help";
+const resetCommand = "/reset";
 const privateChatType = "private";
 const groupChatType = "group";
 const callbackId = "menu-test";
@@ -39,6 +49,16 @@ export const help = {
   update_id: 5,
   message: { text: helpCommand, ...privateContext },
 };
+const tappedCommandUpdateId = 13;
+const botCommandEntity = {
+  type: "bot_command",
+  offset: 0,
+  length: helpCommand.length,
+};
+export const helpFromOnboarding = {
+  update_id: tappedCommandUpdateId,
+  message: { ...help.message, entities: [botCommandEntity] },
+};
 export const ownerStart = {
   update_id: 6,
   message: {
@@ -53,6 +73,105 @@ export const callbackUpdates = {
   draw: { update_id: 8, callback_query: { ...callback, data: drawRandom } },
   stale: { update_id: 9, callback_query: { ...callback, data: staleAction } },
 };
+
+const resetUpdateIds = {
+  requested: 14,
+  cancelled: 15,
+  confirmedByOwner: 16,
+  confirmedWithoutEntry: 17,
+  wrongChat: 18,
+  wrongMessage: 19,
+  missingMessageId: 20,
+  badVersion: 21,
+};
+export const resetPromptMessageId = 47;
+const resetMessage = {
+  chat,
+  message_id: resetPromptMessageId,
+  text: resetReplies.prompt.text,
+};
+const resetCallback = { ...callback, message: resetMessage };
+const invalidVersion = "invalid-version";
+const { chat: ownerChat, from: ownerSender } = ownerStart.message;
+const { cancel, confirm, versionedConfirm } = resetCallbacks;
+export const resetUpdates = {
+  requested: {
+    update_id: resetUpdateIds.requested,
+    message: { text: resetCommand, ...privateContext },
+  },
+  cancelled: {
+    update_id: resetUpdateIds.cancelled,
+    callback_query: { ...resetCallback, data: cancel },
+  },
+  confirmedByOwner: {
+    update_id: resetUpdateIds.confirmedByOwner,
+    callback_query: {
+      ...resetCallback,
+      from: ownerSender,
+      message: { ...resetMessage, chat: ownerChat },
+      data: versionedConfirm,
+    },
+  },
+  confirmedWithoutEntry: {
+    update_id: resetUpdateIds.confirmedWithoutEntry,
+    callback_query: { ...resetCallback, data: confirm },
+  },
+  rejected: [
+    {
+      update_id: resetUpdateIds.wrongChat,
+      callback_query: {
+        ...resetCallback,
+        from: ownerSender,
+        data: versionedConfirm,
+      },
+    },
+    {
+      update_id: resetUpdateIds.wrongMessage,
+      callback_query: {
+        ...resetCallback,
+        message: { ...resetMessage, text: menuReplies.mainMenu },
+        data: versionedConfirm,
+      },
+    },
+    {
+      update_id: resetUpdateIds.missingMessageId,
+      callback_query: {
+        ...resetCallback,
+        message: { chat, text: resetMessage.text },
+        data: versionedConfirm,
+      },
+    },
+    {
+      update_id: resetUpdateIds.badVersion,
+      callback_query: {
+        ...resetCallback,
+        data: `${confirm}:${invalidVersion}`,
+      },
+    },
+  ],
+};
+export const resetEntries = {
+  test: { userId: chatId, deckId: testDeckId },
+  original: { userId: ownerId, deckId: originalDeckId },
+};
+export const ownerResetAttempt = {
+  ...resetEntries.original,
+  version: resetVersion,
+};
+const { cancelled, confirmed, ownerConfirmed } = resetReplies;
+export const resetEdits = {
+  cancelled: { ...cancelled, chatId, messageId: resetPromptMessageId },
+  confirmed: { ...confirmed, chatId, messageId: resetPromptMessageId },
+  ownerConfirmed: {
+    ...ownerConfirmed,
+    chatId: ownerId,
+    messageId: resetPromptMessageId,
+  },
+};
+export const noStartEntry = { startVersion: null };
+const newStartVersion = "1a05cd01-a787-4bdb-97ba-9bef3f71cb2c";
+export const replacedStartEntry = { startVersion: newStartVersion };
+export const firstEditUnavailable = { isFirstEditAvailable: false };
 export const otherUpdates = [
   {
     update_id: 2,
@@ -114,9 +233,15 @@ export const callbackError = "Callback expired";
 export const noCalls: string[] = [];
 export const databaseOnly = [database];
 export const registeredAndSent = [database, send];
-export const helpAndBackCalls = [send, acknowledge, send];
+export const helpAndBackCalls = [send, send, acknowledge, send];
 export const backCalls = [acknowledge, send];
 export const acknowledged = { queryId: callbackId, text: undefined };
+const staleResetNotice =
+  "Этот запрос на сброс устарел. Отправьте /reset ещё раз.";
+export const staleResetAcknowledged = {
+  queryId: callbackId,
+  text: staleResetNotice,
+};
 export const drawAcknowledged = { queryId: callbackId, text: drawNotice };
 export const firstRegistration = {
   userId: chatId,

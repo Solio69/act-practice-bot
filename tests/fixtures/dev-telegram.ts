@@ -3,6 +3,7 @@ import {
   expectedBotApiMethod,
   jsonHeaders,
   secretHeader,
+  testBotApiUrl,
   testBotToken,
   testWebhookSecret,
   webhookPath,
@@ -11,7 +12,6 @@ import {
 const { GET, POST } = HTTP_METHOD;
 const { GET_ME, GET_WEBHOOK_INFO, SET_MY_COMMANDS, SET_WEBHOOK } =
   expectedBotApiMethod;
-const botApiBaseUrl = "https://api.telegram.org/bot";
 const publicWebhookOrigin = "https://example.trycloudflare.com";
 const wrongBotUsername = "act_practice_dev_bot_other";
 const expectedBotName = /act_practice_dev_bot/;
@@ -19,8 +19,10 @@ const allowedUpdates = ["message", "callback_query"];
 const privateScope = "all_private_chats";
 const startCommand = "start";
 const helpCommand = "help";
+const resetCommand = "reset";
 const startDescription = "Главное меню";
 const helpDescription = "Что такое ACT";
+const resetDescription = "Сбросить прогресс";
 const otherWebhookOrigin = "https://different.trycloudflare.com";
 const differentWebhookError = /Telegram вернул другой адрес/;
 const commandsRejectedError = /Telegram не подтвердил настройку меню команд/;
@@ -42,17 +44,16 @@ export const duplicateSecretEnv = {
     `${tokenAssignment}${envLineBreak}${newSecretAssignment}${envLineBreak}${newSecretAssignment}${envLineBreak}`,
 };
 
-const botApiUrl = `${botApiBaseUrl}${testBotToken}/`;
 const webhookUrl = `${publicWebhookOrigin}${webhookPath}`;
 export const wrongBot = {
-  endpoint: `${botApiUrl}${GET_ME}`,
+  endpoint: `${testBotApiUrl}${GET_ME}`,
   response: { ok: true, result: { username: wrongBotUsername } },
   error: expectedBotName,
 };
 
-const setWebhookUrl = `${botApiUrl}${SET_WEBHOOK}`;
-const getWebhookInfoUrl = `${botApiUrl}${GET_WEBHOOK_INFO}`;
-const setMyCommandsUrl = `${botApiUrl}${SET_MY_COMMANDS}`;
+const setWebhookUrl = `${testBotApiUrl}${SET_WEBHOOK}`;
+const getWebhookInfoUrl = `${testBotApiUrl}${GET_WEBHOOK_INFO}`;
+const setMyCommandsUrl = `${testBotApiUrl}${SET_MY_COMMANDS}`;
 const webhookRequests = [
   {
     url: setWebhookUrl,
@@ -79,6 +80,7 @@ const commandsRequest = {
     commands: [
       { command: startCommand, description: startDescription },
       { command: helpCommand, description: helpDescription },
+      { command: resetCommand, description: resetDescription },
     ],
     scope: { type: privateScope },
   },

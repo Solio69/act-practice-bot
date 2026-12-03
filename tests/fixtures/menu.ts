@@ -1,3 +1,7 @@
+import type { MenuMessage } from "../../src/services/menu.ts";
+
+type InlineKeyboard = MenuMessage["replyMarkup"]["inline_keyboard"];
+
 const ownerId = 111222333;
 const otherUserId = 444555666;
 export const originalDeckId = "original";
@@ -18,7 +22,17 @@ const drawAwareness = "menu:draw:awareness";
 const drawEngagement = "menu:draw:engagement";
 export const back = "menu:back";
 
-const introTitle = "Что такое ACT";
+const menuTitle = "Карты ACT";
+const helpTitle = "Что такое ACT";
+export const helpCommand = "/help";
+const onboardingPrefix = `${menuTitle}
+
+Это колода практик терапии принятия и ответственности. Карты помогают замечать свои мысли и чувства и выбирать, как действовать с учётом того, что тебе важно.
+
+В главном меню выбери случайную карту или одну из трёх категорий.
+
+Подробную информацию об ACT и картах покажет команда`;
+const onboarding = `${onboardingPrefix} ${helpCommand}.`;
 const testOpennessLabel = "🟢 Любопытство";
 const testAwarenessLabel = "🔵 Замечание";
 const testEngagementLabel = "🟠 Участие";
@@ -26,7 +40,7 @@ const originalOpennessLabel = "🟡 Открытость";
 const originalAwarenessLabel = "🔵 Осознанность";
 const originalEngagementLabel = "🔴 Вовлечённость";
 
-const testIntro = `${introTitle}
+const testHelp = `${helpTitle}
 
 Полное название ACT (Acceptance and Commitment Therapy) переводится как «терапия принятия и ответственности». В этом подходе учатся замечать свои мысли и чувства и выбирать, как поступить, даже когда внутри много сомнений или тревоги. Эту способность называют психологической гибкостью.
 
@@ -45,7 +59,7 @@ ${testEngagementLabel}: «Что мне важно и как это проявл
 
 В главном меню нажми «Случайная карта» или выбери одну из трёх категорий. Прочитай практику и попробуй её в подходящий момент дня. Чтобы вернуться к ней позже, нажми «🃏 Активная карта».`;
 
-const originalIntro = testIntro.replace(
+const originalHelp = testHelp.replace(
   testOpennessLabel,
   originalOpennessLabel,
 )
@@ -63,7 +77,7 @@ const originalKeyboard = [
     { text: `${originalAwarenessLabel} · 19`, callback_data: drawAwareness },
     { text: `${originalEngagementLabel} · 15`, callback_data: drawEngagement },
   ],
-];
+] satisfies InlineKeyboard;
 const testKeyboard = [
   [{ text: testRandomButton, callback_data: drawRandom }],
   [
@@ -71,32 +85,97 @@ const testKeyboard = [
     { text: `${testAwarenessLabel} · 8`, callback_data: drawAwareness },
     { text: `${testEngagementLabel} · 8`, callback_data: drawEngagement },
   ],
-];
-const mainMenu = "Карты ACT\nВыберите, как получить практику.";
+] satisfies InlineKeyboard;
+const mainMenu = `${menuTitle}\nВыберите, как получить практику.`;
 const helpKeyboard = [[{ text: backButton, callback_data: back }]];
+const originalMainMenu = {
+  text: mainMenu,
+  replyMarkup: { inline_keyboard: originalKeyboard },
+};
+const testMainMenu = {
+  text: mainMenu,
+  replyMarkup: { inline_keyboard: testKeyboard },
+};
+const originalOnboarding = {
+  ...originalMainMenu,
+  text: onboarding,
+};
+const testOnboarding = {
+  ...testMainMenu,
+  text: onboarding,
+};
+const originalHelpMenu = {
+  text: originalHelp,
+  replyMarkup: { inline_keyboard: helpKeyboard },
+};
+const testHelpMenu = {
+  text: testHelp,
+  replyMarkup: { inline_keyboard: helpKeyboard },
+};
 
 export const menuReplies = {
-  introTitle,
   mainMenu,
-  testOpennessLabel,
-  originalOpennessLabel,
-  testRandomButton,
-  originalRandomButton,
-  backButton,
+  testMainMenu,
+  originalOnboarding,
+  testOnboarding,
+  testHelpMenu,
+};
+
+export const resetVersion = "a3f68445-d566-40be-80ab-891d712e80bd";
+const resetCancel = "menu:reset:cancel";
+const resetConfirm = "menu:reset:confirm";
+export const resetCallbacks = {
+  cancel: resetCancel,
+  confirm: resetConfirm,
+  versionedConfirm: `${resetConfirm}:${resetVersion}`,
+};
+const resetPromptText =
+  "Сбросить прогресс?\nВся колода снова будет доступна. Бот сбросит активную карту и очистит избранное.";
+const resetCancelButton = { text: "↩️ Отмена", callback_data: resetCancel };
+const resetConfirmLabel = "🗑️ Сбросить всё";
+const resetDone = "Прогресс сброшен.";
+const resetCancelled = "Сброс отменён";
+
+export const resetReplies = {
+  prompt: {
+    text: resetPromptText,
+    replyMarkup: {
+      inline_keyboard: [[
+        resetCancelButton,
+        {
+          text: resetConfirmLabel,
+          callback_data: resetCallbacks.versionedConfirm,
+        },
+      ]],
+    },
+  },
+  noEntryPrompt: {
+    text: resetPromptText,
+    replyMarkup: {
+      inline_keyboard: [[
+        resetCancelButton,
+        { text: resetConfirmLabel, callback_data: resetConfirm },
+      ]],
+    },
+  },
+  cancelled: { ...testMainMenu, text: `${resetCancelled}\n\n${mainMenu}` },
+  confirmed: { ...testOnboarding, text: `${resetDone}\n\n${onboarding}` },
+  ownerConfirmed: {
+    ...originalOnboarding,
+    text: `${resetDone}\n\n${onboarding}`,
+  },
 };
 
 const introCases = [
   {
     deckId: originalDeckId,
     screen: intro,
-    text: originalIntro,
-    keyboard: originalKeyboard,
+    expected: originalOnboarding,
   },
   {
     deckId: testDeckId,
     screen: intro,
-    text: testIntro,
-    keyboard: testKeyboard,
+    expected: testOnboarding,
   },
 ] as const;
 
@@ -104,25 +183,24 @@ const mainCases = [
   {
     deckId: originalDeckId,
     screen: main,
-    text: mainMenu,
-    keyboard: originalKeyboard,
+    expected: originalMainMenu,
   },
-  { deckId: testDeckId, screen: main, text: mainMenu, keyboard: testKeyboard },
+  { deckId: testDeckId, screen: main, expected: testMainMenu },
 ] as const;
 
 const helpCases = [
   {
     deckId: originalDeckId,
     screen: help,
-    text: originalIntro,
-    keyboard: helpKeyboard,
+    expected: originalHelpMenu,
   },
-  { deckId: testDeckId, screen: help, text: testIntro, keyboard: helpKeyboard },
+  { deckId: testDeckId, screen: help, expected: testHelpMenu },
 ] as const;
 
 export const menuScenarioCases = [
   {
-    title: "первый экран показывает полный текст и четыре кнопки своей колоды",
+    title:
+      "первый экран показывает общий онбординг с /help и четыре кнопки своей колоды",
     cases: introCases,
   },
   {

@@ -1,4 +1,4 @@
-import { createMenuStartRegistration } from "../../../src/lib/supabase/admin.ts";
+import { createMenuState } from "../../../src/lib/supabase/admin.ts";
 import { SUPABASE_ENV } from "../../../src/lib/supabase/constants.ts";
 import { createTelegramBotApi } from "../../../src/telegram/api.ts";
 import { TELEGRAM_COPY } from "../../../src/telegram/constants.ts";
@@ -16,17 +16,21 @@ function requiredEnv(name: string): string {
   return value;
 }
 
-const { sendMessage, answerCallback } = createTelegramBotApi(
+const { registerStart, readStartVersion, resetStart } = createMenuState(
+  requiredEnv(URL),
+  requiredEnv(SERVICE_ROLE_KEY),
+);
+const { sendMessage, editMessage, answerCallback } = createTelegramBotApi(
   requiredEnv(BOT_TOKEN),
 );
 
 Deno.serve(createWebhookHandler({
   secret: requiredEnv(WEBHOOK_SECRET),
   ownerId: parseTelegramOwnerId(Deno.env.get(OWNER_ID)),
-  registerStart: createMenuStartRegistration(
-    requiredEnv(URL),
-    requiredEnv(SERVICE_ROLE_KEY),
-  ),
+  registerStart,
+  readStartVersion,
+  resetStart,
   sendMessage,
+  editMessage,
   answerCallback,
 }));

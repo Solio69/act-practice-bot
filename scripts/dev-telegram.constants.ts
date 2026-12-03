@@ -5,6 +5,7 @@ import { CONTENT_TYPE_HEADER } from "../src/lib/http.ts";
 import {
   type BotApiMethod,
   HELP_COMMAND,
+  RESET_COMMAND,
   START_COMMAND,
   TELEGRAM_ENV,
   WEBHOOK_SECRET_HEADER,
@@ -123,6 +124,7 @@ const PRIVATE_CHAT_COMMAND_SCOPE = "all_private_chats";
 const MENU_COMMAND_DESCRIPTIONS = {
   [START_COMMAND]: "Главное меню",
   [HELP_COMMAND]: "Что такое ACT",
+  [RESET_COMMAND]: "Сбросить прогресс",
 };
 export const DEV_COMMAND_MENU = {
   commands: Object.entries(MENU_COMMAND_DESCRIPTIONS).map((
