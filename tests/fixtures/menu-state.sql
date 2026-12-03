@@ -14,6 +14,19 @@ insert into act_menu_test_starts values
   (5, 9000000000000011, 'test', 104, false),
   (6, 9000000000000012, 'test', 105, true);
 
+create temporary table act_menu_test_reset (
+  telegram_user_id bigint not null,
+  deck_id text not null,
+  first_start_update_id bigint not null,
+  other_user_id bigint not null,
+  other_deck_id text not null,
+  unknown_version uuid not null
+) on commit drop;
+
+insert into act_menu_test_reset values
+  (9000000000000011, 'test', 101, 9000000000000012, 'original',
+    '00000000-0000-0000-0000-000000000000');
+
 create temporary table act_menu_test_blocked_roles (
   role_name name primary key
 ) on commit drop;

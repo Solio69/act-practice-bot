@@ -20,11 +20,8 @@ Deno.test("оригинальная колода доступна только �
 
 for (const { title, cases } of menuScenarioCases) {
   Deno.test(title, () => {
-    for (const { deckId, screen, text, keyboard } of cases) {
-      deepStrictEqual(renderMenu(deckId, screen), {
-        text,
-        replyMarkup: { inline_keyboard: keyboard },
-      });
+    for (const { deckId, screen, expected } of cases) {
+      deepStrictEqual(renderMenu(deckId, screen), expected);
     }
   });
 }

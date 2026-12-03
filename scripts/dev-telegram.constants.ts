@@ -5,6 +5,7 @@ import { CONTENT_TYPE_HEADER } from "../src/lib/http.ts";
 import {
   type BotApiMethod,
   HELP_COMMAND,
+  RESET_COMMAND,
   START_COMMAND,
   TELEGRAM_ENV,
   WEBHOOK_SECRET_HEADER,
@@ -63,7 +64,16 @@ export const SHUTDOWN_SIGNALS = [
   "SIGTERM",
 ] as const;
 export const TUNNEL_URL_PATTERN =
-  /https:\/\/[a-z0-9-]+\.trycloudflare\.com(?=[\s|]|$)/u;
+  /\|[ \t]+(https:\/\/[a-z0-9-]+\.trycloudflare\.com)[ \t]+\|/u;
+export const TUNNEL_PROVISIONING_STATUS_PATTERN =
+  /quick tunnel provisioning failed with status (\d{3})\b/iu;
+export const TUNNEL_PROVISIONING_NETWORK_PATTERN =
+  /failed to request quick tunnel/iu;
+export const TUNNEL_PROVISIONING_RESPONSE_PATTERN =
+  /failed to (?:read quick-tunnel response|unmarshal quick tunnel|parse quick tunnel id)/iu;
+export const LAST_SERVER_ERROR_STATUS = 599;
+export const TUNNEL_RETRY_DELAYS_MS = [15_000, 30_000] as const;
+const MILLISECONDS_PER_SECOND = 1_000;
 export const TUNNEL_LOG_MESSAGES = [
   [/Requesting new quick Tunnel/iu, "Cloudflare запрашивает адрес туннеля."],
   [/Registered tunnel connection/iu, "Cloudflare подключил туннель."],
@@ -114,6 +124,7 @@ const PRIVATE_CHAT_COMMAND_SCOPE = "all_private_chats";
 const MENU_COMMAND_DESCRIPTIONS = {
   [START_COMMAND]: "Главное меню",
   [HELP_COMMAND]: "Что такое ACT",
+  [RESET_COMMAND]: "Сбросить прогресс",
 };
 export const DEV_COMMAND_MENU = {
   commands: Object.entries(MENU_COMMAND_DESCRIPTIONS).map((
@@ -130,13 +141,27 @@ export const SUCCESS_EXIT_CODE = 0;
 export const FAILURE_EXIT_CODE = 1;
 export const PROCESS_EVENT = {
   abort: "abort",
+  close: "close",
   data: "data",
   error: "error",
-  exit: "exit",
 };
 export const ABORT_LISTENER_OPTIONS = { once: true };
 export const UNREFERENCED_DELAY_OPTIONS = { ref: false };
 export const REQUEST_ITERATOR_OPTIONS = { destroyOnReturn: false };
+
+export const QUICK_TUNNEL_COPY = {
+  rateLimited: (status: number) =>
+    `Cloudflare ограничил выдачу временного адреса (HTTP ${status}).`,
+  rejected: (status: number) =>
+    `Cloudflare отклонил запрос временного адреса (HTTP ${status}).`,
+  networkFailed: "Не удалось соединиться с сервисом выдачи адресов Cloudflare.",
+  responseInvalid:
+    "Cloudflare вернул некорректный ответ при выдаче временного адреса.",
+  retry: (milliseconds: number) =>
+    `Повторный запрос адреса через ${
+      milliseconds / MILLISECONDS_PER_SECOND
+    } сек.`,
+};
 
 export const DEV_RUNNER_COPY = {
   apiRejected: (method: BotApiMethod) =>

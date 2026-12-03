@@ -40,7 +40,6 @@ import {
   EDGE_RUNTIME_NAME,
   EDGE_URL,
   EMPTY_API_PAYLOAD,
-  EMPTY_STRING,
   EMPTY_WEBHOOK_UPDATE,
   ENV_FILE,
   FAILURE_EXIT_CODE,
@@ -67,9 +66,6 @@ import {
   SUPABASE_BINARY,
   SUPABASE_START_STEPS,
   TUNNEL_ARGS,
-  TUNNEL_LOG_MESSAGES,
-  TUNNEL_LOG_TAIL_LENGTH,
-  TUNNEL_URL_PATTERN,
   UNREFERENCED_DELAY_OPTIONS,
   UTF8,
   WEBHOOK_PATH,
@@ -79,12 +75,13 @@ import {
   WINDOWS_PLATFORM,
   WINDOWS_SUPABASE_BINARY,
 } from "./dev-telegram.constants.ts";
+import { QuickTunnelError, startQuickTunnel } from "./quick-tunnel.ts";
 
 const { POST } = HTTP_METHOD;
 const { BOT_TOKEN, OWNER_ID, WEBHOOK_SECRET } = TELEGRAM_ENV;
 const { GET_ME, GET_WEBHOOK_INFO, SET_MY_COMMANDS, SET_WEBHOOK } =
   BOT_API_METHOD;
-const { abort, data: dataEvent, error: errorEvent, exit } = PROCESS_EVENT;
+const { abort, close, error: errorEvent } = PROCESS_EVENT;
 const { BAD_GATEWAY, BAD_REQUEST, NOT_FOUND, PAYLOAD_TOO_LARGE, UNAUTHORIZED } =
   HTTP_STATUS;
 const {
@@ -102,7 +99,6 @@ const {
   waitingForHttps,
   lastStatus: statusDetails,
   noResponse,
-  missingTunnelUrl,
   startingSupabase,
   startingEdge,
   edgeUnavailable,
@@ -284,7 +280,7 @@ function runProcess(
       errorEvent,
       () => complete(new DevRunnerError(processStartFailed(name))),
     );
-    child.once(exit, (code) => {
+    child.once(close, (code) => {
       const isUnexpectedExit = isService || code !== SUCCESS_EXIT_CODE;
       const error = isUnexpectedExit
         ? new DevRunnerError(processExited(name, code))
@@ -409,36 +405,6 @@ async function waitForRoute(
   throw new DevRunnerError(`${description}${details}`);
 }
 
-function getTunnelUrl(
-  { stdout, stderr }: RunningProcess["child"],
-  signal: AbortSignal,
-): Promise<string> {
-  const reportedStatuses = new Set<string>();
-  const url = new Promise<string>((ready) => {
-    for (const stream of [stdout, stderr]) {
-      let output = EMPTY_STRING;
-      stream.setEncoding(UTF8).on(dataEvent, (chunk: string) => {
-        output = `${output}${chunk}`.slice(-TUNNEL_LOG_TAIL_LENGTH);
-        for (const [pattern, message] of TUNNEL_LOG_MESSAGES) {
-          if (reportedStatuses.has(message) || !pattern.test(output)) continue;
-          reportedStatuses.add(message);
-          console.log(message);
-        }
-        const match = output.match(TUNNEL_URL_PATTERN);
-        if (match) ready(match[0]);
-      });
-    }
-  });
-  const timeout = delay(STARTUP_TIMEOUT_MS, undefined, {
-    ...UNREFERENCED_DELAY_OPTIONS,
-    signal,
-  })
-    .then(() => {
-      throw new DevRunnerError(missingTunnelUrl);
-    });
-  return Promise.race([url, timeout]);
-}
-
 async function startSupabase(
   start: StartProcess,
   signal: AbortSignal,
@@ -470,11 +436,16 @@ async function startSupabase(
 async function openPublicWebhook(
   start: StartProcess,
   cloudflared: string,
-  signal: AbortSignal,
+  shutdown: AbortController,
 ): Promise<string> {
+  const { signal } = shutdown;
   console.log(openingTunnel);
-  const { child } = start(CLOUDFLARED_COMMAND, cloudflared, TUNNEL_ARGS, true);
-  const tunnelUrl = await getTunnelUrl(child, signal);
+  const { url: tunnelUrl, ended } = await startQuickTunnel(() => {
+    const running = start(CLOUDFLARED_COMMAND, cloudflared, TUNNEL_ARGS);
+    const { child: { stdout, stderr }, done } = running;
+    return { stdout, stderr, done, stop: () => stopChild(running, false) };
+  }, signal);
+  void ended.then((error) => shutdown.abort(error));
   const publicUrl = `${tunnelUrl}${WEBHOOK_PATH}`;
 
   console.log(checkingPublicRoute);
@@ -518,7 +489,7 @@ async function main(): Promise<void> {
     await verifyDevBot(token, signal);
 
     await startSupabase(start, signal, stopped, secret);
-    const publicUrl = await openPublicWebhook(start, cloudflared, signal);
+    const publicUrl = await openPublicWebhook(start, cloudflared, shutdown);
     await registerWebhook(token, publicUrl, secret, signal);
 
     console.log(readyMessage);
@@ -528,8 +499,10 @@ async function main(): Promise<void> {
     if (isInterrupted) return;
 
     const failure = signal.reason ?? error;
+    const isKnownFailure = failure instanceof DevRunnerError ||
+      failure instanceof QuickTunnelError;
     console.error(
-      failure instanceof DevRunnerError ? failure.message : startFailed,
+      isKnownFailure ? failure.message : startFailed,
     );
     process.exitCode = FAILURE_EXIT_CODE;
   } finally {

@@ -1,3 +1,4 @@
+import { HELP_COMMAND } from "../telegram/protocol.ts";
 import { DECK_ID } from "../types/deck.ts";
 
 export const MENU_SCREEN = {
@@ -8,6 +9,8 @@ export const MENU_SCREEN = {
 
 export const MENU_CALLBACK = {
   BACK: "menu:back",
+  RESET_CANCEL: "menu:reset:cancel",
+  RESET_CONFIRM: "menu:reset:confirm",
   DRAW_RANDOM: "menu:draw:random",
   DRAW_OPENNESS: "menu:draw:openness",
   DRAW_AWARENESS: "menu:draw:awareness",
@@ -15,8 +18,12 @@ export const MENU_CALLBACK = {
 } as const;
 
 const { ORIGINAL, TEST } = DECK_ID;
+const { RESET_CONFIRM } = MENU_CALLBACK;
 const { DRAW_RANDOM, DRAW_OPENNESS, DRAW_AWARENESS, DRAW_ENGAGEMENT } =
   MENU_CALLBACK;
+export const MENU_RESET_CONFIRM_PREFIX = `${RESET_CONFIRM}:` as const;
+export const MENU_ENTRY_VERSION_PATTERN =
+  /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 
 export const MENU_LAYOUT = {
   lineBreak: "\n",
@@ -25,8 +32,23 @@ export const MENU_LAYOUT = {
   questionSeparator: ": ",
 } as const;
 
+const { lineBreak } = MENU_LAYOUT;
+const menuTitle = "Карты ACT";
+
 export const MENU_COPY = {
-  main: "Карты ACT\nВыберите, как получить практику.",
+  intro: [
+    menuTitle,
+    "Это колода практик терапии принятия и ответственности. Карты помогают замечать свои мысли и чувства и выбирать, как действовать с учётом того, что тебе важно.",
+    "В главном меню выбери случайную карту или одну из трёх категорий.",
+    `Подробную информацию об ACT и картах покажет команда ${HELP_COMMAND}.`,
+  ],
+  main: `${menuTitle}${lineBreak}Выберите, как получить практику.`,
+  resetPrompt:
+    `Сбросить прогресс?${lineBreak}Вся колода снова будет доступна. Бот сбросит активную карту и очистит избранное.`,
+  resetCancel: "↩️ Отмена",
+  resetConfirm: "🗑️ Сбросить всё",
+  resetCancelled: "Сброс отменён",
+  resetConfirmed: "Прогресс сброшен.",
   randomCard: "🎲 Случайная карта",
   returnToMain: "🏠 Главное меню",
   aboutActOpening: [

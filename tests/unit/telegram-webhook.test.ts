@@ -4,7 +4,7 @@ import type { MenuMessage } from "../../src/services/menu.ts";
 import { parseTelegramOwnerId } from "../../src/telegram/updates.ts";
 import { createWebhookHandler } from "../../src/telegram/webhook.ts";
 import type { DeckId } from "../../src/types/deck.ts";
-import { menuReplies } from "../fixtures/menu.ts";
+import { menuReplies, resetReplies, resetVersion } from "../fixtures/menu.ts";
 import {
   acknowledged,
   backCalls,
@@ -17,22 +17,31 @@ import {
   dependencyCalls,
   drawAcknowledged,
   emptyUpdate,
+  firstEditUnavailable,
   firstRegistration,
   help,
   helpAndBackCalls,
+  helpFromOnboarding,
   noCalls,
+  noStartEntry,
   originalDeckConfigured,
   otherUpdates,
   ownerIdSettings,
   ownerRegistration,
+  ownerResetAttempt,
   ownerStart,
   post,
   registeredAndSent,
   repeatedStart,
+  replacedStartEntry,
   requests,
+  resetEdits,
+  resetEntries,
+  resetUpdates,
   secondRegistration,
   sendError,
   sendUnavailable,
+  staleResetAcknowledged,
   start,
   status,
   wrongSecrets,
@@ -51,37 +60,78 @@ const {
 const { database, send, acknowledge } = dependencyCalls;
 const { back, draw, stale } = callbackUpdates;
 const {
-  introTitle,
   mainMenu,
-  testRandomButton,
-  originalRandomButton,
-  backButton,
-  testOpennessLabel,
-  originalOpennessLabel,
+  testMainMenu,
+  originalOnboarding,
+  testOnboarding,
+  testHelpMenu,
 } = menuReplies;
+const { test: testResetEntry, original: originalResetEntry } = resetEntries;
+const {
+  requested: reset,
+  cancelled: resetCancel,
+  confirmedByOwner: ownerResetConfirm,
+  confirmedWithoutEntry: resetConfirmWithoutEntry,
+  rejected: rejectedResetUpdates,
+} = resetUpdates;
+const { prompt: resetPrompt, noEntryPrompt } = resetReplies;
+const {
+  cancelled: cancelledResetEdit,
+  confirmed: resetEdit,
+  ownerConfirmed: ownerResetEdit,
+} = resetEdits;
+
+type MenuEntry = { userId: number; deckId: DeckId };
 
 function setup(
   {
     isDatabaseReady = true,
     isSendAvailable = true,
     isCallbackAvailable = true,
+    isFirstEditAvailable = true,
     ownerId,
+    startVersion = resetVersion,
   }: {
     isDatabaseReady?: boolean;
     isSendAvailable?: boolean;
     isCallbackAvailable?: boolean;
+    isFirstEditAvailable?: boolean;
     ownerId?: number;
+    startVersion?: string | null;
   } = {},
 ) {
   const calls: string[] = [];
-  const registrations: { userId: number; deckId: DeckId; updateId: number }[] =
-    [];
+  const registrations: (MenuEntry & { updateId: number })[] = [];
   const messages: (MenuMessage & { chatId: number })[] = [];
+  const edits: (MenuMessage & { chatId: number; messageId: number })[] = [];
+  const startVersionReads: MenuEntry[] = [];
+  const startResets: (MenuEntry & { version: string })[] = [];
   const callbackAnswers: { queryId: string; text?: string }[] = [];
   const firstUpdates = new Map<number, number>();
+  let currentStartVersion = startVersion;
+  const resetDependencies = {
+    readStartVersion: (userId: number, deckId: DeckId) => {
+      startVersionReads.push({ userId, deckId });
+      return Promise.resolve(currentStartVersion);
+    },
+    resetStart: (userId: number, deckId: DeckId, version: string) => {
+      startResets.push({ userId, deckId, version });
+      const isCurrentVersion = currentStartVersion === version;
+      if (isCurrentVersion) currentStartVersion = null;
+      return Promise.resolve(isCurrentVersion);
+    },
+    editMessage: (chatId: number, messageId: number, message: MenuMessage) => {
+      edits.push({ ...message, chatId, messageId });
+      const isEditAvailable = isFirstEditAvailable || edits.length > 1;
+      return isEditAvailable
+        ? Promise.resolve()
+        : Promise.reject(new Error(sendError));
+    },
+  };
   const handle = createWebhookHandler({
     secret: testWebhookSecret,
     ownerId,
+    ...resetDependencies,
     registerStart: (userId, deckId, updateId) => {
       calls.push(database);
       if (!isDatabaseReady) return Promise.reject(new Error(databaseError));
@@ -104,7 +154,16 @@ function setup(
         : Promise.reject(new Error(callbackError));
     },
   });
-  return { handle, calls, registrations, messages, callbackAnswers };
+  return {
+    handle,
+    calls,
+    registrations,
+    messages,
+    callbackAnswers,
+    edits,
+    startVersionReads,
+    startResets,
+  };
 }
 
 Deno.test("вебхук проверяет метод и секрет до обработки", async () => {
@@ -145,14 +204,10 @@ Deno.test("первый, повторный и доставленный зано
   assert.equal((await handle(post(start))).status, ok);
   assert.deepEqual(calls, registeredAndSent);
   const [intro] = messages;
-  const { chatId, text, replyMarkup } = intro;
   const { userId } = firstRegistration;
-  assert.equal(chatId, userId);
-  assert.ok(text.startsWith(introTitle));
-  assert.ok(text.includes(testOpennessLabel));
-  assert.equal(replyMarkup.inline_keyboard[0][0].text, testRandomButton);
+  assert.deepEqual(intro, { chatId: userId, ...testOnboarding });
   assert.equal((await handle(post(repeatedStart))).status, ok);
-  assert.equal(messages[1].text, mainMenu);
+  assert.deepEqual(messages[1], { chatId: userId, ...testMainMenu });
   assert.equal((await handle(post(start))).status, ok);
   assert.deepEqual(messages[2], intro);
   assert.deepEqual(registrations, [
@@ -166,11 +221,8 @@ Deno.test("личный чат владельца получает оригин�
   const { handle, registrations, messages } = setup(originalDeckConfigured);
   assert.equal((await handle(post(ownerStart))).status, ok);
   assert.deepEqual(registrations, [ownerRegistration]);
-  const [{ chatId, text, replyMarkup }] = messages;
   const { userId } = ownerRegistration;
-  assert.equal(chatId, userId);
-  assert.ok(text.includes(originalOpennessLabel));
-  assert.equal(replyMarkup.inline_keyboard[0][0].text, originalRandomButton);
+  assert.deepEqual(messages, [{ chatId: userId, ...originalOnboarding }]);
 });
 
 Deno.test("оригинальная колода требует числовой ID в настройке владельца", () => {
@@ -181,20 +233,105 @@ Deno.test("оригинальная колода требует числовой
   }
 });
 
-Deno.test("/help и возврат в меню не регистрируют первый вход", async () => {
+Deno.test("/help из приветствия и меню открывает одну справку без регистрации первого входа", async () => {
   const { handle, calls, messages, callbackAnswers, registrations } = setup();
   assert.equal((await handle(post(help))).status, ok);
-  const [{ text, replyMarkup }] = messages;
-  assert.ok(text.startsWith(introTitle));
-  assert.equal(replyMarkup.inline_keyboard.flat()[0].text, backButton);
+  const { userId } = firstRegistration;
+  assert.deepEqual(messages[0], { chatId: userId, ...testHelpMenu });
+  assert.equal((await handle(post(helpFromOnboarding))).status, ok);
+  assert.deepEqual(messages[1], messages[0]);
   assert.equal((await handle(post(back))).status, ok);
-  assert.equal(messages[1].text, mainMenu);
+  assert.deepEqual(messages[2], { chatId: userId, ...testMainMenu });
   assert.deepEqual(calls, helpAndBackCalls);
   assert.deepEqual(callbackAnswers, [acknowledged]);
   assert.deepEqual(registrations, []);
   assert.equal((await handle(post(start))).status, ok);
-  assert.equal(messages[2].text, text);
+  assert.deepEqual(messages[3], { chatId: userId, ...testOnboarding });
   assert.deepEqual(registrations, [firstRegistration]);
+});
+
+Deno.test("/reset открывает запрос подтверждения с текущей версией первого входа", async () => {
+  const { handle, messages, edits, startVersionReads, startResets } = setup();
+  const { userId } = testResetEntry;
+  assert.equal((await handle(post(reset))).status, ok);
+  assert.deepEqual(messages, [{ chatId: userId, ...resetPrompt }]);
+  assert.deepEqual(startVersionReads, [testResetEntry]);
+  assert.deepEqual(startResets, []);
+  assert.deepEqual(edits, []);
+});
+
+Deno.test("отмена сброса заменяет исходный вопрос обычным меню без записи", async () => {
+  const { handle, messages, edits, startResets, callbackAnswers } = setup();
+  assert.equal((await handle(post(resetCancel))).status, ok);
+  assert.deepEqual(startResets, []);
+  assert.deepEqual(messages, []);
+  assert.deepEqual(callbackAnswers, [acknowledged]);
+  assert.deepEqual(edits, [cancelledResetEdit]);
+});
+
+Deno.test("подтверждение сброса сбрасывает первый вход владелицы и открывает полный набор", async () => {
+  const { handle, messages, edits, startResets, callbackAnswers } = setup(
+    originalDeckConfigured,
+  );
+  assert.equal((await handle(post(ownerResetConfirm))).status, ok);
+  assert.deepEqual(startResets, [ownerResetAttempt]);
+  assert.deepEqual(messages, []);
+  assert.deepEqual(callbackAnswers, [acknowledged]);
+  assert.deepEqual(edits, [ownerResetEdit]);
+});
+
+Deno.test("/reset без первого входа открывает полный набор после подтверждения без записи", async () => {
+  const { handle, messages, edits, startResets } = setup(noStartEntry);
+  const { userId } = testResetEntry;
+  assert.equal((await handle(post(reset))).status, ok);
+  assert.deepEqual(messages, [{ chatId: userId, ...noEntryPrompt }]);
+  assert.equal((await handle(post(resetConfirmWithoutEntry))).status, ok);
+  assert.deepEqual(startResets, []);
+  assert.deepEqual(edits, [resetEdit]);
+});
+
+Deno.test("устаревшее подтверждение с версией сохраняет исходное сообщение", async () => {
+  const { handle, edits, startResets, startVersionReads, callbackAnswers } =
+    setup({ ...originalDeckConfigured, ...replacedStartEntry });
+  assert.equal((await handle(post(ownerResetConfirm))).status, ok);
+  assert.deepEqual(startResets, [ownerResetAttempt]);
+  assert.deepEqual(startVersionReads, [originalResetEntry]);
+  assert.deepEqual(edits, []);
+  assert.deepEqual(callbackAnswers, [staleResetAcknowledged]);
+});
+
+Deno.test("устаревшее подтверждение без версии сохраняет исходное сообщение", async () => {
+  const { handle, edits, startResets, startVersionReads, callbackAnswers } =
+    setup(replacedStartEntry);
+  assert.equal((await handle(post(resetConfirmWithoutEntry))).status, ok);
+  assert.deepEqual(startResets, []);
+  assert.deepEqual(startVersionReads, [testResetEntry]);
+  assert.deepEqual(edits, []);
+  assert.deepEqual(callbackAnswers, [staleResetAcknowledged]);
+});
+
+Deno.test("подтверждение после ошибки Telegram повторяет обновление исходного сообщения", async () => {
+  const { handle, edits, startResets, startVersionReads, callbackAnswers } =
+    setup({ ...originalDeckConfigured, ...firstEditUnavailable });
+  assert.equal((await handle(post(ownerResetConfirm))).status, badGateway);
+  assert.equal((await handle(post(ownerResetConfirm))).status, ok);
+
+  assert.deepEqual(startResets, [ownerResetAttempt, ownerResetAttempt]);
+  assert.deepEqual(startVersionReads, [originalResetEntry]);
+  assert.deepEqual(edits, [ownerResetEdit, ownerResetEdit]);
+  assert.deepEqual(callbackAnswers, [acknowledged, acknowledged]);
+});
+
+Deno.test("сброс игнорирует подтверждение из другого чата и повреждённые кнопки", async () => {
+  const { handle, messages, edits, startResets } = setup(
+    originalDeckConfigured,
+  );
+  for (const update of rejectedResetUpdates) {
+    assert.equal((await handle(post(update))).status, ok);
+  }
+  assert.deepEqual(startResets, []);
+  assert.deepEqual(messages, []);
+  assert.deepEqual(edits, []);
 });
 
 Deno.test("кнопки выбора и старые кнопки подтверждаются без изменения прогресса", async () => {
