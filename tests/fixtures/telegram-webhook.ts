@@ -162,11 +162,18 @@ export const resetEntries = {
 };
 export const ownerResetAttempt = {
   ...resetEntries.original,
+  updateId: resetUpdateIds.confirmedByOwner,
   version: resetVersion,
 };
 export const testResetAttempt = {
   ...resetEntries.test,
+  updateId: resetUpdateIds.confirmedByTestUser,
   version: resetVersion,
+};
+export const unversionedResetAttempt = {
+  ...resetEntries.test,
+  updateId: resetUpdateIds.confirmedWithoutEntry,
+  version: null,
 };
 const { cancelled, confirmed, ownerConfirmed } = resetReplies;
 export const resetEdits = {
@@ -179,8 +186,25 @@ export const resetEdits = {
   },
 };
 export const noStartEntry = { startVersion: null };
+export const otherUnversionedConfirmation = {
+  ...resetUpdates.confirmedWithoutEntry,
+  update_id: resetUpdateIds.confirmedByTestUser,
+};
 const newStartVersion = "1a05cd01-a787-4bdb-97ba-9bef3f71cb2c";
 export const replacedStartEntry = { startVersion: newStartVersion };
+export const resetEpoch = "41caea6e-3274-4030-b8cb-331c38636125";
+export const resetEpochPrompt = {
+  ...resetReplies.prompt,
+  replyMarkup: {
+    inline_keyboard: [[
+      resetReplies.prompt.replyMarkup.inline_keyboard[0][0],
+      {
+        ...resetReplies.prompt.replyMarkup.inline_keyboard[0][1],
+        callback_data: `${confirm}:${resetEpoch}`,
+      },
+    ]],
+  },
+};
 export const firstEditUnavailable = { isFirstEditAvailable: false };
 export const otherUpdates = [
   {
@@ -366,8 +390,6 @@ const currentMainMenu = {
 };
 const { testOnboarding } = menuReplies;
 const { replyMarkup: currentReplyMarkup } = currentMainMenu;
-const currentIntro = { ...testOnboarding, replyMarkup: currentReplyMarkup };
-const currentConfirmed = { ...confirmed, replyMarkup: currentReplyMarkup };
 const activeCardAction = "menu:active-card";
 const activeCardButton = {
   text: "🃏 Активная карта",
@@ -394,12 +416,6 @@ export const currentMenuCase = {
     },
   },
   menu: { chatId, ...currentMainWithActive },
-  intro: { chatId, ...currentIntro },
-  confirmed: {
-    chatId,
-    messageId: resetPromptMessageId,
-    ...currentConfirmed,
-  },
   cancelled: {
     chatId,
     messageId: resetPromptMessageId,
@@ -610,6 +626,41 @@ export const categoryRestartFailures = {
     ...testRestartCase.restartConfig,
     isFirstSendAvailable: false,
   },
+};
+
+const progressResetUpdateId = 64;
+export const resetProgressCases = activeCardCases.map((activeCase, index) => {
+  const { config, first, show, entry } = activeCase;
+  const { confirmedByTestUser, confirmedByOwner } = resetUpdates;
+  const confirmations = [confirmedByTestUser, confirmedByOwner];
+  const replies = [resetEdits.confirmed, resetEdits.ownerConfirmed];
+  return {
+    title:
+      `полный сброс восстанавливает остатки и пропускает старую выдачу колоды ${entry.deckId}`,
+    photoTitle: `сброс до отправки задержанного PNG для колоды ${entry.deckId}`,
+    config: {
+      ...config,
+      activeCard: first.card,
+      remaining,
+    },
+    draw: first.update,
+    active: show,
+    confirm: {
+      ...confirmations[index],
+      update_id: progressResetUpdateId + index,
+    },
+    confirmed: replies[index],
+    photo: first.photo,
+  };
+});
+
+const freshStartUpdateId = 70;
+export const freshStartAfterReset = { ...start, update_id: freshStartUpdateId };
+export const freshTestIntro = { chatId, ...testOnboarding };
+
+export const resetProgressFailures = {
+  mutation: { isResetAvailable: false },
+  delivery: { isDeliveryCheckAvailable: false },
 };
 
 export function post(update: unknown, token = testWebhookSecret) {

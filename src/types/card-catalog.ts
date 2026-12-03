@@ -26,6 +26,11 @@ export interface CardDrawResult {
   exhaustedCategory: CardCategory | null;
 }
 
+export interface ActiveCardReadResult {
+  card: IssuedCard | null;
+  resetVersion: string | null;
+}
+
 export type CardRemaining = Readonly<Record<CardCategory, number>>;
 
 export interface CardMenuState {

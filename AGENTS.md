@@ -58,5 +58,5 @@ Spec Kit. Перед правкой кода прочитай [конститу�
 `fix: 001-example-feature`. Pull request и выпуск выполняет пользователь.
 
 <!-- SPECKIT START -->
-Текущий план фичи [Новый цикл колоды](specs/009-deck-cycle/plan.md).
+Текущий план фичи [Сброс состояния выдачи](specs/010-reset-card-progress/plan.md).
 <!-- SPECKIT END -->

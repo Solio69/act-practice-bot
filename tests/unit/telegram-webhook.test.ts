@@ -30,6 +30,8 @@ import {
   emptyUpdate,
   firstEditUnavailable,
   firstRegistration,
+  freshStartAfterReset,
+  freshTestIntro,
   help,
   helpAndBackCalls,
   helpFromOnboarding,
@@ -39,6 +41,7 @@ import {
   noCalls,
   noStartEntry,
   originalDeckConfigured,
+  otherUnversionedConfirmation,
   otherUpdates,
   ownerIdSettings,
   ownerRegistration,
@@ -51,6 +54,10 @@ import {
   requests,
   resetEdits,
   resetEntries,
+  resetEpoch,
+  resetEpochPrompt,
+  resetProgressCases,
+  resetProgressFailures,
   resetUpdates,
   secondRegistration,
   sendError,
@@ -59,6 +66,7 @@ import {
   start,
   status,
   testResetAttempt,
+  unversionedResetAttempt,
   wrongSecrets,
 } from "../fixtures/telegram-webhook.ts";
 import { testWebhookSecret } from "../fixtures/telegram.ts";
@@ -81,7 +89,7 @@ const {
   testOnboarding,
   testHelpMenu,
 } = menuReplies;
-const { test: testResetEntry, original: originalResetEntry } = resetEntries;
+const { test: testResetEntry } = resetEntries;
 const {
   requested: reset,
   cancelled: resetCancel,
@@ -102,8 +110,6 @@ const {
   cardBack,
   menu: currentMenu,
   cancelled: currentCancelEdit,
-  confirmed: currentConfirmEdit,
-  intro: currentIntro,
 } = currentMenuCase;
 const {
   empty: emptyDraw,
@@ -130,6 +136,8 @@ function setup(
     isDrawAvailable = true,
     isRestartAvailable = true,
     isActiveReadAvailable = true,
+    isResetAvailable = true,
+    isDeliveryCheckAvailable = true,
     isFirstImageAvailable = true,
     isFirstPhotoAvailable = true,
     ownerId,
@@ -140,6 +148,7 @@ function setup(
     subsequentCard = issuedCard,
     exhaustedCategory = null,
     restoredCount = null,
+    beforeImageRead,
   }: {
     isDatabaseReady?: boolean;
     isSendAvailable?: boolean;
@@ -150,6 +159,8 @@ function setup(
     isDrawAvailable?: boolean;
     isRestartAvailable?: boolean;
     isActiveReadAvailable?: boolean;
+    isResetAvailable?: boolean;
+    isDeliveryCheckAvailable?: boolean;
     isFirstImageAvailable?: boolean;
     isFirstPhotoAvailable?: boolean;
     ownerId?: number;
@@ -160,6 +171,7 @@ function setup(
     subsequentCard?: IssuedCard | null;
     exhaustedCategory?: CardCategory | null;
     restoredCount?: number | null;
+    beforeImageRead?: () => Promise<void>;
   } = {},
 ) {
   const calls: string[] = [];
@@ -167,7 +179,8 @@ function setup(
   const messages: (MenuMessage & { chatId: number })[] = [];
   const edits: (MenuMessage & { chatId: number; messageId: number })[] = [];
   const startVersionReads: MenuEntry[] = [];
-  const startResets: (MenuEntry & { version: string })[] = [];
+  const progressResets:
+    (MenuEntry & { updateId: number; version: string | null })[] = [];
   const remainingReads: MenuEntry[] = [];
   const activeCardReads: MenuEntry[] = [];
   const draws:
@@ -178,9 +191,12 @@ function setup(
   const photos: (CardPhoto & { chatId: number })[] = [];
   const callbackAnswers: { queryId: string; text?: string }[] = [];
   const firstUpdates = new Map<number, number>();
+  const suppressedUpdates = new Set<number>();
   let currentStartVersion = startVersion;
   let currentActiveCard = activeCard;
   let currentRemaining = remaining;
+  let currentResetEpoch: string | null = null;
+  let lastResetId: number | undefined;
   const issuanceDependencies = {
     readMenuState: (userId: number, deckId: DeckId) => {
       remainingReads.push({ userId, deckId });
@@ -194,7 +210,10 @@ function setup(
     readActiveCard: (userId: number, deckId: DeckId) => {
       activeCardReads.push({ userId, deckId });
       return isActiveReadAvailable
-        ? Promise.resolve(currentActiveCard)
+        ? Promise.resolve({
+          card: currentActiveCard,
+          resetVersion: currentResetEpoch,
+        })
         : Promise.reject(new Error(databaseError));
     },
     drawCard: (
@@ -206,6 +225,9 @@ function setup(
       const card = draws.length === 0 ? issuedCard : subsequentCard;
       draws.push({ userId, deckId, updateId, category });
       if (!isDrawAvailable) return Promise.reject(new Error(databaseError));
+      if (suppressedUpdates.has(updateId)) {
+        return Promise.resolve({ card: null, exhaustedCategory: null });
+      }
       if (card !== null) currentActiveCard = card;
       return Promise.resolve({ card, exhaustedCategory });
     },
@@ -217,6 +239,7 @@ function setup(
     ) => {
       categoryRestarts.push({ userId, deckId, updateId, category });
       if (!isRestartAvailable) return Promise.reject(new Error(databaseError));
+      if (suppressedUpdates.has(updateId)) return Promise.resolve(null);
       if (restoredCount === null) return Promise.resolve(null);
       currentRemaining = {
         ...(currentRemaining ?? initialRemaining[deckId]),
@@ -224,14 +247,15 @@ function setup(
       };
       return Promise.resolve(restoredCount);
     },
-    readCardImage: (path: string) => {
+    readCardImage: async (path: string) => {
       imageReads.push(path);
+      await beforeImageRead?.();
       const photo = issuedCardImages.get(path);
       const isAvailable = isFirstImageAvailable || imageReads.length > 1;
       if (!isAvailable || !photo) {
-        return Promise.reject(new Error(storageError));
+        throw new Error(storageError);
       }
-      return Promise.resolve(photo);
+      return photo;
     },
     sendCardPhoto: (chatId: number, photo: CardPhoto) => {
       photos.push({ ...photo, chatId });
@@ -241,16 +265,47 @@ function setup(
         : Promise.reject(new Error(sendError));
     },
   };
+  const readResetVersion = (userId: number, deckId: DeckId) => {
+    startVersionReads.push({ userId, deckId });
+    return Promise.resolve(currentStartVersion ?? currentResetEpoch);
+  };
   const resetDependencies = {
-    readStartVersion: (userId: number, deckId: DeckId) => {
-      startVersionReads.push({ userId, deckId });
-      return Promise.resolve(currentStartVersion);
-    },
-    resetStart: (userId: number, deckId: DeckId, version: string) => {
-      startResets.push({ userId, deckId, version });
-      const isCurrentVersion = currentStartVersion === version;
-      if (isCurrentVersion) currentStartVersion = null;
-      return Promise.resolve(isCurrentVersion);
+    readResetVersion,
+    readCardResetEpoch: () => Promise.resolve(currentResetEpoch),
+    canDeliverCardUpdate: (
+      _userId: number,
+      _deckId: DeckId,
+      updateId: number,
+    ) =>
+      isDeliveryCheckAvailable
+        ? Promise.resolve(!suppressedUpdates.has(updateId))
+        : Promise.reject(new Error(databaseError)),
+    resetCardProgress: (
+      userId: number,
+      deckId: DeckId,
+      updateId: number,
+      version: string | null,
+    ) => {
+      progressResets.push({ userId, deckId, updateId, version });
+      if (!isResetAvailable) return Promise.reject(new Error(databaseError));
+      if (updateId === lastResetId) {
+        return Promise.resolve(
+          currentStartVersion === null ? initialRemaining[deckId] : null,
+        );
+      }
+      if ((currentStartVersion ?? currentResetEpoch) !== version) {
+        return Promise.resolve(null);
+      }
+      for (const { updateId: previousId } of [...draws, ...categoryRestarts]) {
+        suppressedUpdates.add(previousId);
+      }
+      lastResetId = updateId;
+      currentStartVersion = null;
+      currentResetEpoch = resetEpoch;
+      currentActiveCard = null;
+      currentRemaining = initialRemaining[deckId];
+      firstUpdates.delete(userId);
+      return Promise.resolve(currentRemaining);
     },
     editMessage: (chatId: number, messageId: number, message: MenuMessage) => {
       edits.push({ ...message, chatId, messageId });
@@ -269,6 +324,9 @@ function setup(
       calls.push(database);
       if (!isDatabaseReady) return Promise.reject(new Error(databaseError));
       registrations.push({ userId, deckId, updateId });
+      if (currentResetEpoch !== null && currentStartVersion === null) {
+        currentStartVersion = replacedStartEntry.startVersion;
+      }
       if (!firstUpdates.has(userId)) firstUpdates.set(userId, updateId);
       return Promise.resolve(firstUpdates.get(userId) === updateId);
     },
@@ -297,7 +355,7 @@ function setup(
     callbackAnswers,
     edits,
     startVersionReads,
-    startResets,
+    progressResets,
     remainingReads,
     activeCardReads,
     draws,
@@ -397,87 +455,159 @@ Deno.test("/help из приветствия и меню открывает од
 });
 
 Deno.test("/reset открывает запрос подтверждения с текущей версией первого входа", async () => {
-  const { handle, messages, edits, startVersionReads, startResets } = setup();
+  const { handle, messages, edits, startVersionReads, progressResets } =
+    setup();
   const { userId } = testResetEntry;
   assert.equal((await handle(post(reset))).status, ok);
   assert.deepEqual(messages, [{ chatId: userId, ...resetPrompt }]);
   assert.deepEqual(startVersionReads, [testResetEntry]);
-  assert.deepEqual(startResets, []);
+  assert.deepEqual(progressResets, []);
   assert.deepEqual(edits, []);
 });
 
 Deno.test("отмена сброса заменяет исходный вопрос обычным меню без записи", async () => {
-  const { handle, messages, edits, startResets, callbackAnswers } = setup();
+  const { handle, messages, edits, progressResets, callbackAnswers } = setup();
   assert.equal((await handle(post(resetCancel))).status, ok);
-  assert.deepEqual(startResets, []);
+  assert.deepEqual(progressResets, []);
   assert.deepEqual(messages, []);
   assert.deepEqual(callbackAnswers, [acknowledged]);
   assert.deepEqual(edits, [cancelledResetEdit]);
 });
 
-Deno.test("подтверждение сброса сбрасывает первый вход владелицы и показывает приветствие", async () => {
-  const { handle, messages, edits, startResets, callbackAnswers } = setup(
+Deno.test("подтверждение сброса владелицы показывает приветствие", async () => {
+  const { handle, messages, edits, progressResets, callbackAnswers } = setup(
     originalDeckConfigured,
   );
   assert.equal((await handle(post(ownerResetConfirm))).status, ok);
-  assert.deepEqual(startResets, [ownerResetAttempt]);
+  assert.deepEqual(progressResets, [ownerResetAttempt]);
   assert.deepEqual(messages, []);
   assert.deepEqual(callbackAnswers, [acknowledged]);
   assert.deepEqual(edits, [ownerResetEdit]);
 });
 
-Deno.test("/reset без отметки первого входа показывает приветствие без записи", async () => {
-  const { handle, messages, edits, startResets } = setup(noStartEntry);
+Deno.test("/reset без отметки первого входа передаёт пустую версию и показывает приветствие", async () => {
+  const { handle, messages, edits, progressResets } = setup(noStartEntry);
   const { userId } = testResetEntry;
   assert.equal((await handle(post(reset))).status, ok);
   assert.deepEqual(messages, [{ chatId: userId, ...noEntryPrompt }]);
   assert.equal((await handle(post(resetConfirmWithoutEntry))).status, ok);
-  assert.deepEqual(startResets, []);
+  assert.deepEqual(progressResets, [unversionedResetAttempt]);
   assert.deepEqual(edits, [resetEdit]);
 });
 
 Deno.test("устаревшее подтверждение с версией сохраняет исходное сообщение", async () => {
-  const { handle, edits, startResets, startVersionReads, callbackAnswers } =
+  const { handle, edits, progressResets, startVersionReads, callbackAnswers } =
     setup({ ...originalDeckConfigured, ...replacedStartEntry });
   assert.equal((await handle(post(ownerResetConfirm))).status, ok);
-  assert.deepEqual(startResets, [ownerResetAttempt]);
-  assert.deepEqual(startVersionReads, [originalResetEntry]);
+  assert.deepEqual(progressResets, [ownerResetAttempt]);
+  assert.deepEqual(startVersionReads, []);
   assert.deepEqual(edits, []);
   assert.deepEqual(callbackAnswers, [staleResetAcknowledged]);
 });
 
 Deno.test("устаревшее подтверждение без версии сохраняет исходное сообщение", async () => {
-  const { handle, edits, startResets, startVersionReads, callbackAnswers } =
+  const { handle, edits, progressResets, startVersionReads, callbackAnswers } =
     setup(replacedStartEntry);
   assert.equal((await handle(post(resetConfirmWithoutEntry))).status, ok);
-  assert.deepEqual(startResets, []);
-  assert.deepEqual(startVersionReads, [testResetEntry]);
+  assert.deepEqual(progressResets, [unversionedResetAttempt]);
+  assert.deepEqual(startVersionReads, []);
   assert.deepEqual(edits, []);
   assert.deepEqual(callbackAnswers, [staleResetAcknowledged]);
 });
 
 Deno.test("подтверждение после ошибки Telegram повторяет обновление исходного сообщения", async () => {
-  const { handle, edits, startResets, startVersionReads, callbackAnswers } =
+  const { handle, edits, progressResets, startVersionReads, callbackAnswers } =
     setup({ ...originalDeckConfigured, ...firstEditUnavailable });
   assert.equal((await handle(post(ownerResetConfirm))).status, badGateway);
   assert.equal((await handle(post(ownerResetConfirm))).status, ok);
 
-  assert.deepEqual(startResets, [ownerResetAttempt, ownerResetAttempt]);
-  assert.deepEqual(startVersionReads, [originalResetEntry]);
+  assert.deepEqual(progressResets, [ownerResetAttempt, ownerResetAttempt]);
+  assert.deepEqual(startVersionReads, []);
   assert.deepEqual(edits, [ownerResetEdit, ownerResetEdit]);
   assert.deepEqual(callbackAnswers, [acknowledged, acknowledged]);
 });
 
 Deno.test("сброс игнорирует подтверждение из другого чата и повреждённые кнопки", async () => {
-  const { handle, messages, edits, startResets } = setup(
+  const { handle, messages, edits, progressResets } = setup(
     originalDeckConfigured,
   );
   for (const update of rejectedResetUpdates) {
     assert.equal((await handle(post(update))).status, ok);
   }
-  assert.deepEqual(startResets, []);
+  assert.deepEqual(progressResets, []);
   assert.deepEqual(messages, []);
   assert.deepEqual(edits, []);
+});
+
+for (const resetCase of resetProgressCases) {
+  const { title, photoTitle, config, draw, active, confirm, confirmed, photo } =
+    resetCase;
+  Deno.test(title, async () => {
+    const { handle, edits, photos, progressResets } = setup(config);
+    assert.equal((await handle(post(draw))).status, ok);
+    assert.equal((await handle(post(confirm))).status, ok);
+    assert.deepEqual(edits, [confirmed]);
+    assert.equal((await handle(post(active))).status, ok);
+    assert.equal((await handle(post(draw))).status, ok);
+    assert.deepEqual(photos, [photo]);
+    assert.equal(progressResets.length, 1);
+  });
+
+  Deno.test(photoTitle, async () => {
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const { handle, photos } = setup({
+      ...config,
+      beforeImageRead: () => {
+        started.resolve();
+        return release.promise;
+      },
+    });
+    const pendingDraw = handle(post(draw));
+    await started.promise;
+    const resetResponse = await handle(post(confirm)).finally(release.resolve);
+    assert.equal(resetResponse.status, ok);
+    assert.equal((await pendingDraw).status, ok);
+    assert.deepEqual(photos, []);
+  });
+}
+
+Deno.test("активное фото, прочитанное до сброса, пропускается после загрузки", async () => {
+  const [{ config, active, confirm }] = resetProgressCases;
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const { handle, photos } = setup({
+    ...config,
+    beforeImageRead: () => {
+      started.resolve();
+      return release.promise;
+    },
+  });
+  const pendingPhoto = handle(post(active));
+  await started.promise;
+  const resetResponse = await handle(post(confirm)).finally(release.resolve);
+  assert.equal(resetResponse.status, ok);
+  assert.equal((await pendingPhoto).status, ok);
+  assert.deepEqual(photos, []);
+});
+
+Deno.test("новый запрос сброса без /start получает новую версию, старая кнопка показывает уведомление", async () => {
+  const { handle, messages, edits, callbackAnswers } = setup(noStartEntry);
+  const { userId } = testResetEntry;
+  assert.equal((await handle(post(resetConfirmWithoutEntry))).status, ok);
+  assert.equal((await handle(post(otherUnversionedConfirmation))).status, ok);
+  assert.deepEqual(callbackAnswers, [acknowledged, staleResetAcknowledged]);
+  assert.deepEqual(edits, [resetEdit]);
+  assert.equal((await handle(post(reset))).status, ok);
+  assert.deepEqual(messages, [{ chatId: userId, ...resetEpochPrompt }]);
+});
+
+Deno.test("ошибка проверки живости квитанции пропускает PNG и разрешает повтор события", async () => {
+  const [{ config, draw }] = resetProgressCases;
+  const { delivery } = resetProgressFailures;
+  const { handle, photos } = setup({ ...config, ...delivery });
+  assert.equal((await handle(post(draw))).status, serviceUnavailable);
+  assert.deepEqual(photos, []);
 });
 
 for (const { title, config, update, draw, card, photo } of drawCases) {
@@ -730,45 +860,53 @@ Deno.test("при повторном входе и возврате из спр�
 });
 
 Deno.test("отмена сброса показывает актуальные остатки без изменения прогресса", async () => {
-  const { handle, edits, startResets, remainingReads } = setup(
+  const { handle, edits, progressResets, remainingReads } = setup(
     currentRemainingConfig,
   );
   assert.equal((await handle(post(resetCancel))).status, ok);
   assert.deepEqual(edits, [currentCancelEdit]);
-  assert.deepEqual(startResets, []);
+  assert.deepEqual(progressResets, []);
   assert.deepEqual(remainingReads, [testResetEntry]);
 });
 
-Deno.test("подтверждение сброса и повтор события показывают те же актуальные остатки, что и /start", async () => {
+Deno.test("сброс и повтор используют полный снимок, после нового /start старое подтверждение устаревает", async () => {
   const {
     handle,
     edits,
     messages,
-    startResets,
+    progressResets,
     startVersionReads,
     remainingReads,
     draws,
+    callbackAnswers,
   } = setup(currentRemainingConfig);
   assert.equal((await handle(post(reset))).status, ok);
   assert.equal((await handle(post(testResetConfirm))).status, ok);
-  assert.deepEqual(edits, [currentConfirmEdit]);
+  assert.deepEqual(edits, [resetEdit]);
 
   assert.equal((await handle(post(testResetConfirm))).status, ok);
-  assert.equal((await handle(post(start))).status, ok);
-  assert.deepEqual(edits, [currentConfirmEdit, currentConfirmEdit]);
-  assert.deepEqual(messages.at(-1), currentIntro);
-  assert.deepEqual(startResets, [testResetAttempt, testResetAttempt]);
-  assert.deepEqual(startVersionReads, [testResetEntry, testResetEntry]);
-  assert.deepEqual(remainingReads, [
-    testResetEntry,
-    testResetEntry,
-    testResetEntry,
+  assert.equal((await handle(post(freshStartAfterReset))).status, ok);
+  assert.equal((await handle(post(testResetConfirm))).status, ok);
+  assert.deepEqual(edits, [resetEdit, resetEdit]);
+  assert.deepEqual(messages.at(-1), freshTestIntro);
+  assert.deepEqual(progressResets, [
+    testResetAttempt,
+    testResetAttempt,
+    testResetAttempt,
+  ]);
+  assert.deepEqual(startVersionReads, [testResetEntry]);
+  assert.deepEqual(remainingReads, [testResetEntry]);
+  assert.deepEqual(callbackAnswers, [
+    acknowledged,
+    acknowledged,
+    staleResetAcknowledged,
   ]);
   assert.deepEqual(draws, []);
 });
 
-Deno.test("подтверждение сброса без остатков для меню возвращает 503", async () => {
-  const { handle, edits, callbackAnswers } = setup(remainingUnavailable);
+Deno.test("ошибка атомарного сброса возвращает 503 без редактирования вопроса", async () => {
+  const { mutation } = resetProgressFailures;
+  const { handle, edits, callbackAnswers } = setup(mutation);
   assert.equal(
     (await handle(post(testResetConfirm))).status,
     serviceUnavailable,

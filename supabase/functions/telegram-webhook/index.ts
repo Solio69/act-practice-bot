@@ -19,13 +19,17 @@ function requiredEnv(name: string): string {
 
 const supabaseUrl = requiredEnv(URL);
 const supabaseKey = requiredEnv(SERVICE_ROLE_KEY);
-const { registerStart, readStartVersion, resetStart } = createMenuState(
+const { registerStart } = createMenuState(
   supabaseUrl,
   supabaseKey,
 );
 const {
   readMenuState,
   readActiveCard,
+  readResetVersion,
+  resetCardProgress,
+  readCardResetEpoch,
+  canDeliverCardUpdate,
   drawCard,
   restartCategory,
   readCardImage,
@@ -40,10 +44,12 @@ Deno.serve(createWebhookHandler({
   secret: requiredEnv(WEBHOOK_SECRET),
   ownerId: parseTelegramOwnerId(Deno.env.get(OWNER_ID)),
   registerStart,
-  readStartVersion,
-  resetStart,
+  readResetVersion,
+  resetCardProgress,
   readMenuState,
   readActiveCard,
+  readCardResetEpoch,
+  canDeliverCardUpdate,
   drawCard,
   restartCategory,
   readCardImage,

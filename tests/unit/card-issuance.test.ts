@@ -13,9 +13,21 @@ const {
   active,
   draw,
   restart,
+  resetVersion,
+  resetEpoch,
+  reset,
+  delivery,
 } = issuanceAdapterCase;
-const { readMenuState, readActiveCard, drawCard, restartCategory } =
-  createCardIssuanceState(apiUrl, serviceKey);
+const {
+  readMenuState,
+  readActiveCard,
+  drawCard,
+  restartCategory,
+  readResetVersion,
+  readCardResetEpoch,
+  resetCardProgress,
+  canDeliverCardUpdate,
+} = createCardIssuanceState(apiUrl, serviceKey);
 
 async function assertRpc<T>(
   expectedRequest: typeof menu.request,
@@ -40,9 +52,10 @@ async function assertRpc<T>(
   const [[target, init]] = requests;
   assert.ok(init);
   const { url, method: expectedMethod, body: expectedBody } = expectedRequest;
-  const { method, body } = init;
+  const { method, body, signal } = init;
   assert.equal(String(target), url);
   assert.equal(method, expectedMethod);
+  assert.ok(signal instanceof AbortSignal);
   assert.ok(typeof body === "string");
   assert.deepEqual(JSON.parse(body), expectedBody);
   return result;
@@ -69,20 +82,23 @@ Deno.test("адаптер отклоняет неверный признак а�
   }
 });
 
-Deno.test("адаптер читает активную карту своей колоды и принимает её отсутствие", async () => {
-  const { request, response, absent } = active;
+Deno.test("адаптер читает активную карту и её версию сброса одним запросом", async () => {
+  const { request, outcomes } = active;
   const read = () => readActiveCard(userId, deckId);
-  assert.deepEqual(await assertRpc(request, response, read), response);
-  assert.equal(await assertRpc(request, absent, read), absent);
+  for (const { response, result } of outcomes) {
+    assert.deepEqual(await assertRpc(request, response, read), result);
+  }
 });
 
-Deno.test("адаптер отклоняет путь PNG другой колоды даже при верной колоде карты", async () => {
-  const { request, wrongPath, rejection } = active;
-  await assertRpc(
-    request,
-    wrongPath,
-    () => assert.rejects(() => readActiveCard(userId, deckId), rejection),
-  );
+Deno.test("адаптер отклоняет чужой PNG и неправильную версию активной карты", async () => {
+  const { request, invalidResponses, rejection } = active;
+  for (const response of invalidResponses) {
+    await assertRpc(
+      request,
+      response,
+      () => assert.rejects(() => readActiveCard(userId, deckId), rejection),
+    );
+  }
 });
 
 Deno.test("адаптер различает выдачу карты, исчерпание категории и пустую колоду", async () => {
@@ -150,4 +166,61 @@ Deno.test("адаптер отклоняет невалидное число в�
         ),
     );
   }
+});
+
+const versionChecks = [
+  { ...resetVersion, read: readResetVersion },
+  { ...resetEpoch, read: readCardResetEpoch },
+];
+
+for (
+  const { title, read, request, outcomes, invalidVersion, rejection }
+    of versionChecks
+) {
+  Deno.test(title, async () => {
+    for (const response of outcomes) {
+      const result = await assertRpc(
+        request,
+        response,
+        () => read(userId, deckId),
+      );
+      assert.equal(result, response);
+    }
+    await assertRpc(
+      request,
+      invalidVersion,
+      () => assert.rejects(() => read(userId, deckId), rejection),
+    );
+  });
+}
+
+Deno.test("адаптер передаёт версию или явный null, читает вектор сброса и различает устаревший запрос", async () => {
+  const { outcomes, invalid, rejection } = reset;
+  for (const { entryVersion, request, response } of outcomes) {
+    const result = await assertRpc(
+      request,
+      response,
+      () => resetCardProgress(userId, deckId, updateId, entryVersion),
+    );
+    assert.deepEqual(result, response);
+  }
+  const { entryVersion, request, response } = invalid;
+  await assertRpc(
+    request,
+    response,
+    () =>
+      assert.rejects(
+        () => resetCardProgress(userId, deckId, updateId, entryVersion),
+        rejection,
+      ),
+  );
+});
+
+Deno.test("адаптер принимает только логический ответ о доступности доставки", async () => {
+  const { request, outcomes, invalid, rejection } = delivery;
+  const check = () => canDeliverCardUpdate(userId, deckId, updateId);
+  for (const response of outcomes) {
+    assert.equal(await assertRpc(request, response, check), response);
+  }
+  await assertRpc(request, invalid, () => assert.rejects(check, rejection));
 });
