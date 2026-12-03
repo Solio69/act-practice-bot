@@ -8,6 +8,7 @@ import {
 import {
   editRejections,
   editRequest,
+  sendHelpRequest,
   unchangedEditResponse,
   unreadableEditResponses,
 } from "../fixtures/telegram-api.ts";
@@ -15,23 +16,47 @@ import { testBotToken } from "../fixtures/telegram.ts";
 
 const { POST } = HTTP_METHOD;
 
-Deno.test("бот заменяет текст и кнопки сообщения о сбросе", async () => {
-  const { chatId, messageId, message, url, body, response } = editRequest;
+async function assertBotApiRequest(
+  { url, body, response }: { url: string; body: unknown; response: unknown },
+  action: () => Promise<void>,
+) {
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = (target, init) => {
-    assert.ok(init);
-    const { method, body: payload } = init;
-    assert.equal(target, url);
-    assert.equal(method, POST);
-    assert.deepEqual(JSON.parse(String(payload)), body);
+  const requests: Parameters<typeof fetch>[] = [];
+  globalThis.fetch = (...request) => {
+    requests.push(request);
     return Promise.resolve(Response.json(response));
   };
   try {
-    const { editMessage } = createTelegramBotApi(testBotToken);
-    await editMessage(chatId, messageId, message);
+    await action();
   } finally {
     globalThis.fetch = originalFetch;
   }
+
+  assert.equal(requests.length, 1);
+  const [[target, init]] = requests;
+  assert.ok(init);
+  const { method, body: payload } = init;
+  assert.equal(target, url);
+  assert.equal(method, POST);
+  assert.deepEqual(JSON.parse(String(payload)), body);
+}
+
+Deno.test("бот отправляет текст, кнопку возврата и жирные диапазоны справки", async () => {
+  const { chatId, message } = sendHelpRequest;
+  const { sendMessage } = createTelegramBotApi(testBotToken);
+  await assertBotApiRequest(
+    sendHelpRequest,
+    () => sendMessage(chatId, message),
+  );
+});
+
+Deno.test("бот заменяет текст и кнопки сообщения о сбросе", async () => {
+  const { chatId, messageId, message } = editRequest;
+  const { editMessage } = createTelegramBotApi(testBotToken);
+  await assertBotApiRequest(
+    editRequest,
+    () => editMessage(chatId, messageId, message),
+  );
 });
 
 Deno.test("бот принимает повторное редактирование с тем же текстом и кнопками", async () => {

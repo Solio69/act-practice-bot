@@ -7,6 +7,7 @@ export const PRIVATE_CHAT_TYPE = "private";
 export const MESSAGE_UPDATE_TYPE = "message";
 export const CALLBACK_QUERY_UPDATE_TYPE = "callback_query";
 export const WEBHOOK_SECRET_HEADER = "x-telegram-bot-api-secret-token";
+export const BOLD_TEXT_ENTITY = "bold";
 
 export const BOT_API_METHOD = {
   ANSWER_CALLBACK_QUERY: "answerCallbackQuery",

@@ -87,7 +87,10 @@ const testKeyboard = [
   ],
 ] satisfies InlineKeyboard;
 const mainMenu = `${menuTitle}\nВыберите, как получить практику.`;
-const helpKeyboard = [[{ text: backButton, callback_data: back }]];
+const helpKeyboard = [[{
+  text: backButton,
+  callback_data: back,
+}]] satisfies InlineKeyboard;
 const originalMainMenu = {
   text: mainMenu,
   replyMarkup: { inline_keyboard: originalKeyboard },
@@ -104,13 +107,30 @@ const testOnboarding = {
   ...testMainMenu,
   text: onboarding,
 };
+const bold = "bold";
+const commonHelpEntities = [
+  { type: bold, offset: 0, length: 13 },
+  { type: bold, offset: 31, length: 39 },
+] as const;
 const originalHelpMenu = {
   text: originalHelp,
   replyMarkup: { inline_keyboard: helpKeyboard },
+  entities: [
+    ...commonHelpEntities,
+    { type: bold, offset: 725, length: 10 },
+    { type: bold, offset: 1018, length: 12 },
+    { type: bold, offset: 1334, length: 13 },
+  ] as const,
 };
 const testHelpMenu = {
   text: testHelp,
   replyMarkup: { inline_keyboard: helpKeyboard },
+  entities: [
+    ...commonHelpEntities,
+    { type: bold, offset: 725, length: 11 },
+    { type: bold, offset: 1019, length: 9 },
+    { type: bold, offset: 1332, length: 7 },
+  ] as const,
 };
 
 export const menuReplies = {

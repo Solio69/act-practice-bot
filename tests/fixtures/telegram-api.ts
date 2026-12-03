@@ -1,5 +1,5 @@
 import { HTTP_STATUS } from "../../src/lib/http.ts";
-import { resetReplies } from "./menu.ts";
+import { menuReplies, resetReplies } from "./menu.ts";
 import { resetEntries, resetPromptMessageId } from "./telegram-webhook.ts";
 import { expectedBotApiMethod, testBotApiUrl } from "./telegram.ts";
 
@@ -9,6 +9,8 @@ const { test } = resetEntries;
 const { userId: chatId } = test;
 const { confirmed: message } = resetReplies;
 const { text, replyMarkup } = message;
+const { testHelpMenu } = menuReplies;
+const { text: helpText, replyMarkup: helpReplyMarkup, entities } = testHelpMenu;
 const editMessageUrl = `${testBotApiUrl}${EDIT_MESSAGE_TEXT}`;
 const body = {
   chat_id: chatId,
@@ -26,6 +28,7 @@ const notModified = {
   error_code: BAD_REQUEST,
   description: notModifiedDescription,
 };
+const successfulResponse = { ok: true };
 
 export const editRequest = {
   chatId,
@@ -33,7 +36,20 @@ export const editRequest = {
   message,
   url: editMessageUrl,
   body,
-  response: { ok: true },
+  response: successfulResponse,
+};
+
+export const sendHelpRequest = {
+  chatId,
+  message: testHelpMenu,
+  url: `${testBotApiUrl}${SEND_MESSAGE}`,
+  body: {
+    chat_id: chatId,
+    text: helpText,
+    reply_markup: helpReplyMarkup,
+    entities,
+  },
+  response: successfulResponse,
 };
 
 export const unchangedEditResponse = {
