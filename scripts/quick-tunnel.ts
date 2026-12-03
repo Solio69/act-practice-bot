@@ -91,20 +91,25 @@ async function observeConnection(
   }));
   const reportedMessages = new Set<string>();
   const address = new Promise<string>((resolve) => {
+    function handleLogChunk(log: (typeof logs)[number], chunk: string) {
+      const { tail: previousTail } = log;
+      const tail = `${previousTail}${chunk}`.slice(-TUNNEL_LOG_TAIL_LENGTH);
+      log.tail = tail;
+      for (const [pattern, message] of TUNNEL_LOG_MESSAGES) {
+        if (reportedMessages.has(message) || !pattern.test(tail)) continue;
+        reportedMessages.add(message);
+        console.log(message);
+      }
+      const [, url] = tail.match(TUNNEL_URL_PATTERN) ?? [];
+      if (url !== undefined) resolve(url);
+    }
+
     for (const log of logs) {
       const { stream } = log;
-      stream.setEncoding(UTF8).on(dataEvent, (chunk: string) => {
-        const { tail: previousTail } = log;
-        const tail = `${previousTail}${chunk}`.slice(-TUNNEL_LOG_TAIL_LENGTH);
-        log.tail = tail;
-        for (const [pattern, message] of TUNNEL_LOG_MESSAGES) {
-          if (reportedMessages.has(message) || !pattern.test(tail)) continue;
-          reportedMessages.add(message);
-          console.log(message);
-        }
-        const [, url] = tail.match(TUNNEL_URL_PATTERN) ?? [];
-        if (url !== undefined) resolve(url);
-      });
+      stream.setEncoding(UTF8).on(
+        dataEvent,
+        (chunk: string) => handleLogChunk(log, chunk),
+      );
     }
   });
   const ended = done.then((error) =>

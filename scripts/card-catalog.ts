@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { basename, resolve } from "node:path";
 
@@ -8,8 +9,7 @@ import { isIntactPng } from "./card-png.ts";
 import {
   CANVAS_FILE_NODE,
   CANVAS_PATH_SEPARATOR,
-  CARD_ID_DIGITS,
-  CARD_ID_PADDING,
+  CARD_SOURCE_ID_PATTERN,
   CARD_SOURCES,
   CARD_TITLE_SEPARATOR,
   IMAGE_HASH_ALGORITHM,
@@ -49,16 +49,16 @@ export interface CatalogPublisher {
 }
 
 function readCanvasNodes(text: string, deckId: DeckId): unknown[] {
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(text);
-    if (isRecord(parsed)) {
-      const { nodes } = parsed;
-      if (Array.isArray(nodes)) return nodes;
-    }
+    parsed = JSON.parse(text);
   } catch {
-    throw new Error(invalidCanvas(deckId));
+    parsed = undefined;
   }
-  throw new Error(invalidCanvas(deckId));
+
+  const { nodes } = isRecord(parsed) ? parsed : { nodes: undefined };
+  if (!Array.isArray(nodes)) throw new Error(invalidCanvas(deckId));
+  return nodes;
 }
 
 async function readDeck(
@@ -81,16 +81,14 @@ async function readDeck(
   const filePrefix =
     `${VAULT_PROJECT_FOLDER}${CANVAS_PATH_SEPARATOR}${directory}${CANVAS_PATH_SEPARATOR}`;
   const { length: filePrefixLength } = filePrefix;
-  const expected = new Map<string, (typeof groups)[number]>();
-  for (const group of groups) {
-    const { letter, count } = group;
-    for (let number = 1; number <= count; number++) {
-      const id = `${letter}${
-        String(number).padStart(CARD_ID_DIGITS, CARD_ID_PADDING)
-      }`;
-      expected.set(id, group);
-    }
-  }
+  const groupsByLetter = new Map<string, (typeof groups)[number]>(
+    groups.map((group) => [group.letter, group]),
+  );
+  const expectedCardCount = groups.reduce(
+    (total, { count }) => total + count,
+    0,
+  );
+  const seenIds = new Set<string>();
 
   const cards: CardImport[] = [];
   for (const node of nodes) {
@@ -104,14 +102,23 @@ async function readDeck(
     if (!isValidReference) throw new Error(invalidCard(deckId));
 
     const id = nodeId.slice(nodePrefixLength);
-    const group = expected.get(id);
+    const idParts = CARD_SOURCE_ID_PATTERN.exec(id);
+    if (!idParts) throw new Error(invalidCard(deckId));
+
+    const [, letter, numberText] = idParts;
+    const group = groupsByLetter.get(letter);
     if (!group) throw new Error(invalidCard(deckId));
+
+    const { count, category, sourceTitlePrefix } = group;
+    const cardNumber = Number(numberText);
+    const isInRange = cardNumber >= 1 && cardNumber <= count;
+    const isExpectedId = isInRange && !seenIds.has(id);
+    if (!isExpectedId) throw new Error(invalidCard(deckId));
 
     const fileName = file.slice(filePrefixLength);
     const isListedFile = basename(fileName) === fileName &&
       unusedFiles.delete(fileName);
     if (!isListedFile) throw new Error(invalidInventory(deckId));
-    const { category, sourceTitlePrefix } = group;
     const titleSeparatorIndex = fileName.indexOf(CARD_TITLE_SEPARATOR);
     const sourcePrefix = fileName.slice(0, titleSeparatorIndex);
     const isPngFileName = fileName.toLowerCase().endsWith(PNG_EXTENSION);
@@ -144,9 +151,10 @@ async function readDeck(
       },
       png,
     });
-    expected.delete(id);
+    seenIds.add(id);
   }
-  const isInventoryComplete = expected.size === 0 && unusedFiles.size === 0;
+  const isInventoryComplete = seenIds.size === expectedCardCount &&
+    unusedFiles.size === 0;
   if (!isInventoryComplete) throw new Error(invalidInventory(deckId));
   return cards;
 }
@@ -169,8 +177,7 @@ export async function publishCardCatalog(
   for (const { entry: { storage_path: path }, png } of cards) {
     await upload(path, png);
     const uploaded = await download(path);
-    const isUnchanged = uploaded.length === png.length &&
-      png.every((byte, index) => byte === uploaded[index]);
+    const isUnchanged = Buffer.compare(png, uploaded) === 0;
     if (!isUnchanged) throw new Error(imageMismatch(path));
   }
   await upsert(cards.map(({ entry }) => entry));

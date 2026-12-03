@@ -4,6 +4,7 @@ import { renderMenu, resolveDeck } from "../../src/services/menu.ts";
 import {
   deckCases,
   drawCallbacks,
+  menuCases,
   menuScenarioCases,
   telegramLimits,
 } from "../fixtures/menu.ts";
@@ -18,34 +19,37 @@ Deno.test("оригинальная колода доступна только �
   }
 });
 
-for (const { title, cases } of menuScenarioCases) {
-  Deno.test(title, () => {
-    for (const { deckId, screen, expected } of cases) {
-      deepStrictEqual(renderMenu(deckId, screen), expected);
-    }
-  });
+function assertMenuScenario({ cases }: (typeof menuScenarioCases)[number]) {
+  for (const { deckId, screen, expected } of cases) {
+    deepStrictEqual(renderMenu(deckId, screen), expected);
+  }
+}
+
+for (const scenario of menuScenarioCases) {
+  const { title } = scenario;
+  Deno.test(title, () => assertMenuScenario(scenario));
 }
 
 Deno.test("набор действий выдачи содержит только четыре кнопки выбора", () =>
   deepStrictEqual(MENU_DRAW_CALLBACKS, new Set(drawCallbacks)));
 
 Deno.test("тексты и данные кнопок помещаются в лимиты Telegram", () => {
-  for (const { cases } of menuScenarioCases) {
-    for (const { deckId, screen } of cases) {
-      const { text, replyMarkup: { inline_keyboard } } = renderMenu(
-        deckId,
-        screen,
-      );
-      const { length } = text;
-      const isTextLengthValid = length >= minTextLength &&
-        length <= maxTextLength;
-      ok(isTextLengthValid);
-      for (const { callback_data } of inline_keyboard.flat()) {
-        const { byteLength } = encoder.encode(callback_data);
-        const isCallbackSizeValid = byteLength >= minCallbackBytes &&
-          byteLength <= maxCallbackBytes;
-        ok(isCallbackSizeValid);
-      }
-    }
+  const menus = menuCases.map(({ deckId, screen }) =>
+    renderMenu(deckId, screen)
+  );
+  for (const { text: { length } } of menus) {
+    const isTextLengthValid = length >= minTextLength &&
+      length <= maxTextLength;
+    ok(isTextLengthValid);
+  }
+
+  const keyboardRows = menus.flatMap(({ replyMarkup: { inline_keyboard } }) =>
+    inline_keyboard
+  );
+  for (const { callback_data } of keyboardRows.flat()) {
+    const { byteLength } = encoder.encode(callback_data);
+    const isCallbackSizeValid = byteLength >= minCallbackBytes &&
+      byteLength <= maxCallbackBytes;
+    ok(isCallbackSizeValid);
   }
 });

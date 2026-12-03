@@ -233,6 +233,11 @@ export const menuScenarioCases = [
   },
 ] as const;
 
+type MenuCase = (typeof menuScenarioCases)[number]["cases"][number];
+export const menuCases = menuScenarioCases.flatMap<MenuCase>(({ cases }) =>
+  cases
+);
+
 export const drawCallbacks = [
   drawRandom,
   drawOpenness,

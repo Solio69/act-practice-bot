@@ -91,10 +91,9 @@ export function createWebhookHandler(
     deckId: DeckId,
     entryVersion: string | undefined,
   ): Promise<boolean> {
-    if (entryVersion !== undefined) {
-      const isEntryDeleted = await resetStart(userId, deckId, entryVersion);
-      if (isEntryDeleted) return true;
-    }
+    const isEntryDeleted = entryVersion !== undefined &&
+      await resetStart(userId, deckId, entryVersion);
+    if (isEntryDeleted) return true;
     const currentVersion = await readStartVersion(userId, deckId);
     return currentVersion === null;
   }

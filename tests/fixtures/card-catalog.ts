@@ -69,7 +69,7 @@ const cardNodes = { original: [], test: [] } as Record<
   { id: string; type: string; file: string }[]
 >;
 const images = new Map<string, Uint8Array<ArrayBuffer>>();
-const cardImports = groups.flatMap((group) => {
+function buildCardGroup(group: (typeof groups)[number]) {
   const { deck, prefix, category, count } = group;
   const { folder, nodePrefix } = decks[deck];
   return Array.from({ length: count }, (_, index) => {
@@ -96,7 +96,8 @@ const cardImports = groups.flatMap((group) => {
       png: originalPng,
     };
   });
-});
+}
+const cardImports = groups.flatMap(buildCardGroup);
 
 const canvasNote = { id: "note", type: "text", text: "Учебная колода" };
 function canvasContents(nodes: readonly unknown[]): string {
@@ -142,7 +143,20 @@ function withTestNodes(nodes: readonly unknown[]) {
   return new Map([...canvases, [testCanvas, canvasContents(nodes)]]);
 }
 
+const { nodePrefix: testNodePrefix } = decks.test;
+const invalidTestIds = ["O00", "O09", "O1", "O001"] as const;
+const invalidIdSources = invalidTestIds.map((id) => ({
+  title: `каталог отклоняет ID вне диапазона или формата группы (${id})`,
+  canvases: withTestNodes([
+    { ...firstTestNode, id: `${testNodePrefix}${id}` },
+    secondTestNode,
+    ...otherTestNodes,
+  ]),
+  images,
+}));
+
 export const invalidCatalogSources = [
+  ...invalidIdSources,
   {
     title: "каталог отклоняет пропущенную ссылку",
     canvases: withTestNodes(missingTestNode),
