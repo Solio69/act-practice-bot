@@ -66,9 +66,8 @@ export function createCatalogPublisher(apiUrl: string, key: string) {
   return {
     async assertPrivateBucket(): Promise<void> {
       const { data, error } = await storage.getBucket(CARD_STORAGE_BUCKET);
-      if (error || data?.public !== false) {
-        throw new Error(privateBucketRequired);
-      }
+      const isPrivateBucket = !error && data?.public === false;
+      if (!isPrivateBucket) throw new Error(privateBucketRequired);
     },
     async upload(path: string, png: Uint8Array<ArrayBuffer>): Promise<void> {
       const { error } = await files.upload(path, png, {

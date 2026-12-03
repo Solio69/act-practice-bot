@@ -63,9 +63,9 @@ async function main(): Promise<void> {
   console.log(completed(originalCount, testCount));
 }
 
-if (import.meta.main) {
-  await main().catch((error: unknown) => {
-    console.error(error instanceof Error ? error.message : unexpectedFailure);
-    Deno.exitCode = IMPORT_FAILURE_EXIT_CODE;
-  });
+function reportImportFailure(error: unknown): void {
+  console.error(error instanceof Error ? error.message : unexpectedFailure);
+  Deno.exitCode = IMPORT_FAILURE_EXIT_CODE;
 }
+
+if (import.meta.main) await main().catch(reportImportFailure);

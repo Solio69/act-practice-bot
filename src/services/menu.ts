@@ -147,14 +147,13 @@ export function isMenuEntryVersion(value: unknown): value is string {
 }
 
 export function readResetAction(action: string | undefined) {
-  if (action === RESET_CANCEL || action === RESET_CONFIRM) {
-    return { type: action, entryVersion: undefined };
-  }
+  const isUnversioned = action === RESET_CANCEL || action === RESET_CONFIRM;
+  if (isUnversioned) return { type: action, entryVersion: undefined };
+
   if (!action?.startsWith(MENU_RESET_CONFIRM_PREFIX)) return;
   const entryVersion = action.slice(resetConfirmPrefixLength);
-  if (isMenuEntryVersion(entryVersion)) {
-    return { type: RESET_CONFIRM, entryVersion };
-  }
+  const isValidVersion = isMenuEntryVersion(entryVersion);
+  if (isValidVersion) return { type: RESET_CONFIRM, entryVersion };
 }
 
 export function renderResetPrompt(entryVersion: string | null): MenuMessage {

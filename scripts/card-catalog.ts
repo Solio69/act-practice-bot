@@ -100,9 +100,8 @@ async function readDeck(
 
     const isExpectedNode = isString(nodeId) && nodeId.startsWith(nodePrefix);
     const isExpectedPath = isString(file) && file.startsWith(filePrefix);
-    if (!isExpectedNode || !isExpectedPath) {
-      throw new Error(invalidCard(deckId));
-    }
+    const isValidReference = isExpectedNode && isExpectedPath;
+    if (!isValidReference) throw new Error(invalidCard(deckId));
 
     const id = nodeId.slice(nodePrefixLength);
     const group = expected.get(id);
@@ -118,9 +117,8 @@ async function readDeck(
     const isPngFileName = fileName.toLowerCase().endsWith(PNG_EXTENSION);
     const hasExpectedTitle = titleSeparatorIndex > 0 &&
       sourcePrefix === (sourceTitlePrefix ?? id);
-    if (!isPngFileName || !hasExpectedTitle) {
-      throw new Error(invalidCard(deckId));
-    }
+    const isValidFileName = isPngFileName && hasExpectedTitle;
+    if (!isValidFileName) throw new Error(invalidCard(deckId));
 
     const title = fileName.slice(
       titleSeparatorIndex + titleSeparatorLength,
@@ -148,9 +146,8 @@ async function readDeck(
     });
     expected.delete(id);
   }
-  if (expected.size > 0 || unusedFiles.size > 0) {
-    throw new Error(invalidInventory(deckId));
-  }
+  const isInventoryComplete = expected.size === 0 && unusedFiles.size === 0;
+  if (!isInventoryComplete) throw new Error(invalidInventory(deckId));
   return cards;
 }
 

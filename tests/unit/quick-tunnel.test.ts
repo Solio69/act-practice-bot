@@ -32,12 +32,10 @@ function mockTunnel(attempts: readonly TunnelAttempt[], onWait?: () => void) {
     >();
     const outputs = [[stdout, stdoutChunks], [stderr, stderrChunks]] as const;
 
-    if (exitMessage) {
-      void Promise.all(
-        outputs.map(([stream]) => once(stream, streamFinishedEvent)),
-      )
-        .then(() => finish(new Error(exitMessage)));
-    }
+    const finishAfterStreams = (message: string) =>
+      Promise.all(outputs.map(([stream]) => once(stream, streamFinishedEvent)))
+        .then(() => finish(new Error(message)));
+    if (exitMessage) void finishAfterStreams(exitMessage);
     queueMicrotask(() => {
       for (const [stream, chunks] of outputs) {
         for (const chunk of chunks) stream.write(chunk);

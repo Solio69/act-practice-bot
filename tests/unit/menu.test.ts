@@ -26,9 +26,8 @@ for (const { title, cases } of menuScenarioCases) {
   });
 }
 
-Deno.test("набор действий выдачи содержит только четыре кнопки выбора", () => {
-  deepStrictEqual(MENU_DRAW_CALLBACKS, new Set(drawCallbacks));
-});
+Deno.test("набор действий выдачи содержит только четыре кнопки выбора", () =>
+  deepStrictEqual(MENU_DRAW_CALLBACKS, new Set(drawCallbacks)));
 
 Deno.test("тексты и данные кнопок помещаются в лимиты Telegram", () => {
   for (const { cases } of menuScenarioCases) {

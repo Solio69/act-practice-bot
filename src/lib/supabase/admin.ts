@@ -61,9 +61,8 @@ export function createMenuState(url: string, key: string) {
       if (data === null) return null;
       if (!isRecord(data)) throw new Error(MENU_START_VERSION_READ_FAILED);
       const { [entryVersionColumn]: entryVersion } = data;
-      if (!isMenuEntryVersion(entryVersion)) {
-        throw new Error(MENU_START_VERSION_READ_FAILED);
-      }
+      const isValidVersion = isMenuEntryVersion(entryVersion);
+      if (!isValidVersion) throw new Error(MENU_START_VERSION_READ_FAILED);
       return entryVersion;
     },
     async resetStart(

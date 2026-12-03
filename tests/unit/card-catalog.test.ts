@@ -111,16 +111,16 @@ function publisherFixture(fault?: PublicationFault) {
         ? Promise.reject(new Error(fault.message))
         : Promise.resolve(),
     upload: (path, png) => {
-      if (fault?.operation === upload && path === fault.path) {
-        return Promise.reject(new Error(fault.message));
-      }
+      const isUploadFailure = fault?.operation === upload &&
+        path === fault.path;
+      if (isUploadFailure) return Promise.reject(new Error(fault.message));
       objects.set(path, png.slice());
       return Promise.resolve();
     },
     download: (path) => {
-      if (fault?.operation === download && path === fault.path) {
-        return Promise.reject(new Error(fault.message));
-      }
+      const isDownloadFailure = fault?.operation === download &&
+        path === fault.path;
+      if (isDownloadFailure) return Promise.reject(new Error(fault.message));
       checkedPaths.add(path);
       return fault?.operation === mismatch && path === fault.path
         ? Promise.resolve(mismatchedBytes)

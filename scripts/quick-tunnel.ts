@@ -71,12 +71,11 @@ function describeTunnelFailure(
       isRetryable,
     );
   }
-  if (TUNNEL_PROVISIONING_NETWORK_PATTERN.test(output)) {
-    return new QuickTunnelError(networkFailed, true);
-  }
-  if (TUNNEL_PROVISIONING_RESPONSE_PATTERN.test(output)) {
-    return new QuickTunnelError(responseInvalid, true);
-  }
+  const isNetworkFailure = TUNNEL_PROVISIONING_NETWORK_PATTERN.test(output);
+  if (isNetworkFailure) return new QuickTunnelError(networkFailed, true);
+
+  const isInvalidResponse = TUNNEL_PROVISIONING_RESPONSE_PATTERN.test(output);
+  if (isInvalidResponse) return new QuickTunnelError(responseInvalid, true);
   return new QuickTunnelError(
     error?.message ?? processExited(CLOUDFLARED_COMMAND, SUCCESS_EXIT_CODE),
   );
