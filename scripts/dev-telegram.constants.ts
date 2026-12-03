@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { CONTENT_TYPE_HEADER } from "../src/lib/http.ts";
 import {
   type BotApiMethod,
+  HELP_COMMAND,
   START_COMMAND,
   TELEGRAM_ENV,
   WEBHOOK_SECRET_HEADER,
@@ -108,6 +109,18 @@ export const TUNNEL_ARGS = [
 
 export const EMPTY_STRING = "";
 export const EMPTY_API_PAYLOAD = {};
+const COMMAND_PREFIX_LENGTH = 1;
+const PRIVATE_CHAT_COMMAND_SCOPE = "all_private_chats";
+const MENU_COMMAND_DESCRIPTIONS = {
+  [START_COMMAND]: "Главное меню",
+  [HELP_COMMAND]: "Что такое ACT",
+};
+export const DEV_COMMAND_MENU = {
+  commands: Object.entries(MENU_COMMAND_DESCRIPTIONS).map((
+    [command, description],
+  ) => ({ command: command.slice(COMMAND_PREFIX_LENGTH), description })),
+  scope: { type: PRIVATE_CHAT_COMMAND_SCOPE },
+};
 export const UTF8 = "utf8";
 export const BASE64URL = "base64url";
 export const BOT_TOKEN_PATTERN = /^\d+:[A-Za-z0-9_-]+$/;
@@ -131,6 +144,7 @@ export const DEV_RUNNER_COPY = {
   wrongBot: `В ${ENV_FILENAME} нужен токен бота @${DEV_BOT_USERNAME}.`,
   webhookRejected: "Telegram не подтвердил установку вебхука.",
   differentWebhook: "Telegram вернул другой адрес после установки DEV-вебхука.",
+  commandsRejected: "Telegram не подтвердил настройку меню команд.",
   missingToken: `Заполни ${BOT_TOKEN} в ${ENV_FILENAME}.`,
   invalidSecret:
     `Проверь ${WEBHOOK_SECRET} в ${ENV_FILENAME}. Допустимы от 1 до ${WEBHOOK_SECRET_MAX_LENGTH} латинских букв, цифр, дефисов и подчёркиваний.`,

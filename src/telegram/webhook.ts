@@ -1,13 +1,28 @@
 import { timingSafeEqual } from "node:crypto";
 
 import { ALLOW_POST_HEADERS, HTTP_METHOD, HTTP_STATUS } from "../lib/http.ts";
-import { isRecord, isString } from "../lib/validation.ts";
+import { isRecord, isSafeInteger } from "../lib/validation.ts";
 import {
-  EMPTY_STRING,
-  START_COMMAND_PATTERN,
-  TELEGRAM_COPY,
-} from "./constants.ts";
-import { PRIVATE_CHAT_TYPE, WEBHOOK_SECRET_HEADER } from "./protocol.ts";
+  MENU_CALLBACK,
+  MENU_DRAW_CALLBACKS,
+  MENU_SCREEN,
+} from "../services/menu.constants.ts";
+import {
+  type MenuMessage,
+  type MenuScreen,
+  renderMenu,
+  resolveDeck,
+} from "../services/menu.ts";
+import type { DeckId } from "../types/deck.ts";
+import { EMPTY_STRING, TELEGRAM_COPY } from "./constants.ts";
+import {
+  CALLBACK_QUERY_UPDATE_TYPE,
+  HELP_COMMAND,
+  MESSAGE_UPDATE_TYPE,
+  START_COMMAND,
+  WEBHOOK_SECRET_HEADER,
+} from "./protocol.ts";
+import { readMenuEvent } from "./updates.ts";
 
 const { POST } = HTTP_METHOD;
 const {
@@ -18,29 +33,21 @@ const {
   SERVICE_UNAVAILABLE,
   UNAUTHORIZED,
 } = HTTP_STATUS;
-const { technicalReply } = TELEGRAM_COPY;
+const { BACK } = MENU_CALLBACK;
+const { INTRO, MAIN, HELP } = MENU_SCREEN;
+const { drawUnavailable } = TELEGRAM_COPY;
 const encoder = new TextEncoder();
 
 export interface WebhookDependencies {
   secret: string;
-  checkDatabase: () => Promise<boolean>;
-  sendMessage: (chatId: number, text: string) => Promise<void>;
-}
-
-function isSafeInteger(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value);
-}
-
-function startChatId(message: unknown): number | undefined {
-  if (!isRecord(message)) return;
-  const { text, chat } = message;
-  if (!isRecord(chat)) return;
-
-  const { id, type } = chat;
-  const isPrivateChat = type === PRIVATE_CHAT_TYPE;
-  const isValidChatId = isSafeInteger(id) && id > 0;
-  const isStartCommand = isString(text) && START_COMMAND_PATTERN.test(text);
-  if (isPrivateChat && isValidChatId && isStartCommand) return id;
+  ownerId?: number;
+  registerStart: (
+    userId: number,
+    deckId: DeckId,
+    updateId: number,
+  ) => Promise<boolean>;
+  sendMessage: (chatId: number, message: MenuMessage) => Promise<void>;
+  answerCallback: (queryId: string, text?: string) => Promise<void>;
 }
 
 function respond(status: number, headers?: HeadersInit): Response {
@@ -48,7 +55,8 @@ function respond(status: number, headers?: HeadersInit): Response {
 }
 
 export function createWebhookHandler(
-  { secret, checkDatabase, sendMessage }: WebhookDependencies,
+  { secret, ownerId, registerStart, sendMessage, answerCallback }:
+    WebhookDependencies,
 ) {
   const expectedSecret = encoder.encode(secret);
   const { length: expectedSecretLength } = expectedSecret;
@@ -67,18 +75,48 @@ export function createWebhookHandler(
     if (!isAuthorized) return respond(UNAUTHORIZED);
 
     const update: unknown = await request.json().catch(() => undefined);
-    const isValidUpdate = isRecord(update) && isSafeInteger(update.update_id);
+    if (!isRecord(update)) return respond(BAD_REQUEST);
+    const { update_id: updateId } = update;
+    const isValidUpdate = isSafeInteger(updateId) && updateId >= 0;
     if (!isValidUpdate) return respond(BAD_REQUEST);
 
-    const { message } = update;
-    const chatId = startChatId(message);
-    if (chatId === undefined) return respond(OK);
+    const event = readMenuEvent(update);
+    if (!event) return respond(OK);
 
-    const isDatabaseReady = await checkDatabase().catch(() => false);
-    if (!isDatabaseReady) return respond(SERVICE_UNAVAILABLE);
+    const { userId, type } = event;
+    const deckId = resolveDeck(userId, ownerId);
+    let screen: MenuScreen = MAIN;
+    if (type === MESSAGE_UPDATE_TYPE) {
+      const { command } = event;
+      if (command === HELP_COMMAND) screen = HELP;
+      if (command === START_COMMAND) {
+        const isFirstStart = await registerStart(userId, deckId, updateId)
+          .catch(() => undefined);
+        if (isFirstStart === undefined) return respond(SERVICE_UNAVAILABLE);
+        screen = isFirstStart ? INTRO : MAIN;
+      }
+    }
 
     try {
-      await sendMessage(chatId, technicalReply);
+      let confirmation: Promise<void> | undefined;
+      if (type === CALLBACK_QUERY_UPDATE_TYPE) {
+        const { queryId, action } = event;
+        const isDrawAction = action !== undefined &&
+          MENU_DRAW_CALLBACKS.has(action);
+        const answer = answerCallback(
+          queryId,
+          isDrawAction ? drawUnavailable : undefined,
+        );
+        if (action !== BACK) {
+          await answer;
+          return respond(OK);
+        }
+        confirmation = answer.catch(() => undefined);
+      }
+      await Promise.all([
+        sendMessage(userId, renderMenu(deckId, screen)),
+        confirmation,
+      ]);
       return respond(OK);
     } catch {
       return respond(BAD_GATEWAY);

@@ -7,13 +7,32 @@ import {
   verifyDevBot,
 } from "../../scripts/dev-telegram.ts";
 import {
-  botApiUrl,
+  commandsRejected,
+  differentWebhook,
   duplicateSecretEnv,
   proxyRequests,
   registration,
   wrongBot,
 } from "../fixtures/dev-telegram.ts";
 import { testBotToken, testWebhookSecret } from "../fixtures/telegram.ts";
+
+function mockBotApi(responses: Record<string, unknown>) {
+  const calls: {
+    url: string;
+    method: string | undefined;
+    body: unknown;
+  }[] = [];
+  const request: typeof fetch = (target, init) => {
+    const url = String(target);
+    calls.push({
+      url,
+      method: init?.method,
+      body: JSON.parse(String(init?.body)),
+    });
+    return Promise.resolve(Response.json(responses[url]));
+  };
+  return { calls, request };
+}
 
 Deno.test("DEV-скрипт проверяет точное имя бота", async () => {
   const { endpoint, response, error } = wrongBot;
@@ -26,31 +45,10 @@ Deno.test("DEV-скрипт проверяет точное имя бота", as
   await assert.rejects(verifyDevBot(testBotToken, signal, request), error);
 });
 
-Deno.test("регистрация вебхука включает только сообщения и сохраняет очередь", async () => {
-  const {
-    webhookUrl,
-    method,
-    methods,
-    body,
-    infoMethod,
-    infoResponse,
-    successResponse,
-  } = registration;
+Deno.test("регистрация DEV включает сообщения, callback и команды личных чатов", async () => {
+  const { webhookUrl, responses, requests } = registration;
+  const { calls, request } = mockBotApi(responses);
   const { signal } = new AbortController();
-  const receivedMethods: string[] = [];
-  const request: typeof fetch = (target, init) => {
-    const endpoint = String(target);
-    assert.ok(endpoint.startsWith(botApiUrl));
-    const received = endpoint.slice(botApiUrl.length);
-    receivedMethods.push(received);
-    assert.equal(init?.method, method);
-    if (received === infoMethod) {
-      return Promise.resolve(Response.json(infoResponse));
-    }
-
-    assert.deepEqual(JSON.parse(String(init?.body)), body);
-    return Promise.resolve(Response.json(successResponse));
-  };
 
   await registerWebhook(
     testBotToken,
@@ -59,7 +57,43 @@ Deno.test("регистрация вебхука включает только �
     signal,
     request,
   );
-  assert.deepEqual(receivedMethods, methods);
+  assert.deepEqual(calls, requests);
+});
+
+Deno.test("DEV-скрипт сообщает о несовпадении адреса зарегистрированного вебхука", async () => {
+  const { webhookUrl, responses, requests, error } = differentWebhook;
+  const { calls, request } = mockBotApi(responses);
+  const { signal } = new AbortController();
+
+  await assert.rejects(
+    registerWebhook(
+      testBotToken,
+      webhookUrl,
+      testWebhookSecret,
+      signal,
+      request,
+    ),
+    error,
+  );
+  assert.deepEqual(calls, requests);
+});
+
+Deno.test("при отказе настройки команд DEV-скрипт сохраняет прежний вебхук", async () => {
+  const { webhookUrl, responses, requests, error } = commandsRejected;
+  const { calls, request } = mockBotApi(responses);
+  const { signal } = new AbortController();
+
+  await assert.rejects(
+    registerWebhook(
+      testBotToken,
+      webhookUrl,
+      testWebhookSecret,
+      signal,
+      request,
+    ),
+    error,
+  );
+  assert.deepEqual(calls, requests);
 });
 
 Deno.test("DEV-прокси пропускает один маршрут и передаёт только нужные заголовки", () => {

@@ -9,12 +9,21 @@ import {
 } from "./telegram.ts";
 
 const { GET, POST } = HTTP_METHOD;
-const { GET_ME, GET_WEBHOOK_INFO, SET_WEBHOOK } = expectedBotApiMethod;
+const { GET_ME, GET_WEBHOOK_INFO, SET_MY_COMMANDS, SET_WEBHOOK } =
+  expectedBotApiMethod;
 const botApiBaseUrl = "https://api.telegram.org/bot";
 const publicWebhookOrigin = "https://example.trycloudflare.com";
 const wrongBotUsername = "act_practice_dev_bot_other";
 const expectedBotName = /act_practice_dev_bot/;
-const allowedUpdates = ["message"];
+const allowedUpdates = ["message", "callback_query"];
+const privateScope = "all_private_chats";
+const startCommand = "start";
+const helpCommand = "help";
+const startDescription = "Главное меню";
+const helpDescription = "Что такое ACT";
+const otherWebhookOrigin = "https://different.trycloudflare.com";
+const differentWebhookError = /Telegram вернул другой адрес/;
+const commandsRejectedError = /Telegram не подтвердил настройку меню команд/;
 const authorizationHeader = "authorization";
 const extraAuthorization = "local-key";
 const webhookQuery = "?query=1";
@@ -33,25 +42,73 @@ export const duplicateSecretEnv = {
     `${tokenAssignment}${envLineBreak}${newSecretAssignment}${envLineBreak}${newSecretAssignment}${envLineBreak}`,
 };
 
-export const botApiUrl = `${botApiBaseUrl}${testBotToken}/`;
+const botApiUrl = `${botApiBaseUrl}${testBotToken}/`;
 const webhookUrl = `${publicWebhookOrigin}${webhookPath}`;
 export const wrongBot = {
   endpoint: `${botApiUrl}${GET_ME}`,
   response: { ok: true, result: { username: wrongBotUsername } },
   error: expectedBotName,
 };
+
+const setWebhookUrl = `${botApiUrl}${SET_WEBHOOK}`;
+const getWebhookInfoUrl = `${botApiUrl}${GET_WEBHOOK_INFO}`;
+const setMyCommandsUrl = `${botApiUrl}${SET_MY_COMMANDS}`;
+const webhookRequests = [
+  {
+    url: setWebhookUrl,
+    method: POST,
+    body: {
+      url: webhookUrl,
+      secret_token: testWebhookSecret,
+      allowed_updates: allowedUpdates,
+    },
+  },
+  { url: getWebhookInfoUrl, method: POST, body: {} },
+];
+const successResponse = { ok: true, result: true };
+const responses = {
+  [setWebhookUrl]: successResponse,
+  [getWebhookInfoUrl]: { ok: true, result: { url: webhookUrl } },
+  [setMyCommandsUrl]: successResponse,
+};
+
+const commandsRequest = {
+  url: setMyCommandsUrl,
+  method: POST,
+  body: {
+    commands: [
+      { command: startCommand, description: startDescription },
+      { command: helpCommand, description: helpDescription },
+    ],
+    scope: { type: privateScope },
+  },
+};
+const registrationRequests = [commandsRequest, ...webhookRequests];
+
 export const registration = {
   webhookUrl,
-  method: POST,
-  methods: [SET_WEBHOOK, GET_WEBHOOK_INFO],
-  body: {
-    url: webhookUrl,
-    secret_token: testWebhookSecret,
-    allowed_updates: allowedUpdates,
+  responses,
+  requests: registrationRequests,
+};
+
+export const differentWebhook = {
+  webhookUrl,
+  responses: {
+    ...responses,
+    [getWebhookInfoUrl]: {
+      ok: true,
+      result: { url: `${otherWebhookOrigin}${webhookPath}` },
+    },
   },
-  infoMethod: GET_WEBHOOK_INFO,
-  infoResponse: { ok: true, result: { url: webhookUrl } },
-  successResponse: { ok: true, result: true },
+  requests: registrationRequests,
+  error: differentWebhookError,
+};
+
+export const commandsRejected = {
+  webhookUrl,
+  responses: { ...responses, [setMyCommandsUrl]: { ok: true, result: false } },
+  requests: [commandsRequest],
+  error: commandsRejectedError,
 };
 
 const forwardedHeaders = { ...jsonHeaders, [secretHeader]: testWebhookSecret };

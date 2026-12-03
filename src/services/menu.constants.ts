@@ -1,0 +1,78 @@
+import { DECK_ID } from "../types/deck.ts";
+
+export const MENU_SCREEN = {
+  INTRO: "intro",
+  MAIN: "main",
+  HELP: "help",
+} as const;
+
+export const MENU_CALLBACK = {
+  BACK: "menu:back",
+  DRAW_RANDOM: "menu:draw:random",
+  DRAW_OPENNESS: "menu:draw:openness",
+  DRAW_AWARENESS: "menu:draw:awareness",
+  DRAW_ENGAGEMENT: "menu:draw:engagement",
+} as const;
+
+const { ORIGINAL, TEST } = DECK_ID;
+const { DRAW_RANDOM, DRAW_OPENNESS, DRAW_AWARENESS, DRAW_ENGAGEMENT } =
+  MENU_CALLBACK;
+
+export const MENU_LAYOUT = {
+  lineBreak: "\n",
+  paragraphBreak: "\n\n",
+  countSeparator: " · ",
+  questionSeparator: ": ",
+} as const;
+
+export const MENU_COPY = {
+  main: "Карты ACT\nВыберите, как получить практику.",
+  randomCard: "🎲 Случайная карта",
+  returnToMain: "🏠 Главное меню",
+  aboutActOpening: [
+    "Что такое ACT",
+    "Полное название ACT (Acceptance and Commitment Therapy) переводится как «терапия принятия и ответственности». В этом подходе учатся замечать свои мысли и чувства и выбирать, как поступить, даже когда внутри много сомнений или тревоги. Эту способность называют психологической гибкостью.",
+    "Принятие начинается с вопроса «Что я сейчас чувствую?». Иногда уже в ответе слышна привычная оценка вроде «стыдно злиться» или «глупо бояться». В ACT учатся узнавать такие суждения и давать себе время понять само переживание. Затем можно спросить «Что для меня важно в этой ситуации?». Ответ помогает выбрать следующий шаг, даже если чувство всё ещё с тобой.",
+    "В колоде три группы практик. У каждой группы свой вопрос.",
+  ],
+  aboutActClosing:
+    "В главном меню нажми «Случайная карта» или выбери одну из трёх категорий. Прочитай практику и попробуй её в подходящий момент дня. Чтобы вернуться к ней позже, нажми «🃏 Активная карта».",
+} as const;
+
+export const MENU_CATEGORIES = [
+  {
+    callback: DRAW_OPENNESS,
+    question: "«Как я отношусь к себе, когда мне трудно?»",
+    description:
+      "Карты предлагают с теплом и любопытством исследовать свой опыт. В этих практиках ты подбираешь слова для чувств, замечаешь, какие из них тебе трудно принять, и ищешь способ поддержать себя в моменты, когда привычнее себя критиковать.",
+    decks: {
+      [ORIGINAL]: { label: "🟡 Открытость", count: 21 },
+      [TEST]: { label: "🟢 Любопытство", count: 8 },
+    },
+  },
+  {
+    callback: DRAW_AWARENESS,
+    question: "«Что я обычно делаю в такие моменты?»",
+    description:
+      "Карты этой группы помогают замечать то, что повторяется. Ты наблюдаешь, какие мысли возвращаются, как ты обычно отвечаешь на раздражение или тревогу и в какой момент действуешь уже по привычке. Так становится легче распознать знакомую реакцию в следующий раз.",
+    decks: {
+      [ORIGINAL]: { label: "🔵 Осознанность", count: 19 },
+      [TEST]: { label: "🔵 Замечание", count: 8 },
+    },
+  },
+  {
+    callback: DRAW_ENGAGEMENT,
+    question: "«Что мне важно и как это проявляется в моих поступках?»",
+    description:
+      "В этой части колоды собраны вопросы для размышления и мысленные эксперименты. Можно вспомнить человека, которым ты восхищаешься, и понять, какое его качество тебе особенно близко. Дальше ты выбираешь, в каком своём поступке можешь проявить это качество сегодня.",
+    decks: {
+      [ORIGINAL]: { label: "🔴 Вовлечённость", count: 15 },
+      [TEST]: { label: "🟠 Участие", count: 8 },
+    },
+  },
+] as const;
+
+export const MENU_DRAW_CALLBACKS: ReadonlySet<string> = new Set([
+  DRAW_RANDOM,
+  ...MENU_CATEGORIES.map(({ callback }) => callback),
+]);
