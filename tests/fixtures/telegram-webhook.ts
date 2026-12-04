@@ -7,6 +7,7 @@ import {
   drawRandom,
   helpCommand,
   menuReplies,
+  menuStockCases,
   originalDeckId,
   resetCallbacks,
   resetReplies,
@@ -416,33 +417,19 @@ export const issuedCardImages = new Map(
   ]),
 );
 
-const remaining = { openness: 0, awareness: 5, engagement: 7 };
-const currentMainMenu = {
-  ...menuReplies.testMainMenu,
-  replyMarkup: {
-    inline_keyboard: [
-      [{ text: "🎲 Случайная карта · 12", callback_data: drawRandom }],
-      [
-        { text: "🟢 Любопытство · 0", callback_data: drawOpenness },
-        { text: "🔵 Замечание · 5", callback_data: drawAwareness },
-        { text: "🟠 Участие · 7", callback_data: drawEngagement },
-      ],
-    ],
-  },
-};
-const { testOnboarding } = menuReplies;
-const { replyMarkup: currentReplyMarkup } = currentMainMenu;
+const { state: { remaining }, keyboard: partialTestKeyboard } =
+  menuStockCases[testDeckId];
+const { testOnboarding, testMainMenu } = menuReplies;
+const { text: mainMenuText } = testMainMenu;
 const activeCardAction = "menu:active-card";
 const activeCardButton = {
   text: "🃏 Активная карта",
   callback_data: activeCardAction,
 };
 const currentMainWithActive = {
-  ...currentMainMenu,
+  ...testMainMenu,
   replyMarkup: {
-    inline_keyboard: [...currentReplyMarkup.inline_keyboard, [
-      activeCardButton,
-    ]],
+    inline_keyboard: [...partialTestKeyboard, [activeCardButton]],
   },
 };
 const cardBackUpdateId = 32;
@@ -462,7 +449,7 @@ export const currentMenuCase = {
     chatId,
     messageId: resetPromptMessageId,
     ...currentMainWithActive,
-    text: `Сброс отменён\n\n${currentMainMenu.text}`,
+    text: `Сброс отменён\n\n${mainMenuText}`,
   },
 };
 const activeCardUpdateId = 34;
@@ -588,8 +575,11 @@ export const categoryRestartCases = deckDrawCases.map(({ deckId }, index) => {
     awarenessLabel,
     menu,
   } = restartMenuExpectations[index];
-  const { replyMarkup: { inline_keyboard: [, categoryButtons] } } = menu;
-  const [opennessButton, awarenessButton, engagementButton] = categoryButtons;
+  const {
+    replyMarkup: {
+      inline_keyboard: [, opennessRow, [awarenessButton], engagementRow],
+    },
+  } = menu;
   const updateId = restartUpdateId + index;
   const size = initialRemaining[deckId].openness;
   const notice = `Все карты категории «${categoryName}» получены.`;
@@ -638,11 +628,9 @@ export const categoryRestartCases = deckDrawCases.map(({ deckId }, index) => {
       replyMarkup: {
         inline_keyboard: [
           [{ text: totalLabel, callback_data: drawRandom }],
-          [
-            opennessButton,
-            { ...awarenessButton, text: awarenessLabel },
-            engagementButton,
-          ],
+          opennessRow,
+          [{ ...awarenessButton, text: awarenessLabel }],
+          engagementRow,
           [activeCardButton],
         ],
       },

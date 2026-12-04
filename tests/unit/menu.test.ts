@@ -10,6 +10,7 @@ import {
   drawCallbacks,
   menuCases,
   menuScenarioCases,
+  menuStockCases,
   resetPromptCases,
   telegramLimits,
 } from "../fixtures/menu.ts";
@@ -34,6 +35,19 @@ for (const scenario of menuScenarioCases) {
   const { title } = scenario;
   Deno.test(title, () => assertMenuScenario(scenario));
 }
+
+Deno.test("в обеих колодах нулевой и неполные остатки остаются в отдельных рядах", () => {
+  for (
+    const { deckId, screen, state, keyboard } of Object.values(menuStockCases)
+  ) {
+    const { replyMarkup: { inline_keyboard } } = renderMenu(
+      deckId,
+      screen,
+      state,
+    );
+    deepStrictEqual(inline_keyboard, keyboard);
+  }
+});
 
 Deno.test("набор действий выдачи содержит только четыре кнопки выбора", () =>
   deepStrictEqual(new Set(MENU_DRAW_ACTIONS.keys()), new Set(drawCallbacks)));

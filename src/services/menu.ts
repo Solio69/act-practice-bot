@@ -150,9 +150,9 @@ function renderDrawKeyboard(
   const total = categories.reduce((sum, { count }) => sum + count, 0);
   return [
     [createButton(`${randomCard}${countSeparator}${total}`, DRAW_RANDOM)],
-    categories.map(({ labelPrefix, name, count, callback }) =>
-      createButton(`${labelPrefix}${name}${countSeparator}${count}`, callback)
-    ),
+    ...categories.map(({ labelPrefix, name, count, callback }) => [
+      createButton(`${labelPrefix}${name}${countSeparator}${count}`, callback),
+    ]),
   ];
 }
 

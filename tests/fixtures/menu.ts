@@ -69,20 +69,52 @@ const backButton = "🏠 Главное меню";
 
 const originalKeyboard = [
   [{ text: originalRandomButton, callback_data: drawRandom }],
-  [
-    { text: `${originalOpennessLabel} · 21`, callback_data: drawOpenness },
-    { text: `${originalAwarenessLabel} · 19`, callback_data: drawAwareness },
-    { text: `${originalEngagementLabel} · 15`, callback_data: drawEngagement },
-  ],
+  [{ text: `${originalOpennessLabel} · 21`, callback_data: drawOpenness }],
+  [{ text: `${originalAwarenessLabel} · 19`, callback_data: drawAwareness }],
+  [{ text: `${originalEngagementLabel} · 15`, callback_data: drawEngagement }],
 ] satisfies InlineKeyboard;
 const testKeyboard = [
   [{ text: testRandomButton, callback_data: drawRandom }],
-  [
-    { text: `${testOpennessLabel} · 8`, callback_data: drawOpenness },
-    { text: `${testAwarenessLabel} · 8`, callback_data: drawAwareness },
-    { text: `${testEngagementLabel} · 8`, callback_data: drawEngagement },
-  ],
+  [{ text: `${testOpennessLabel} · 8`, callback_data: drawOpenness }],
+  [{ text: `${testAwarenessLabel} · 8`, callback_data: drawAwareness }],
+  [{ text: `${testEngagementLabel} · 8`, callback_data: drawEngagement }],
 ] satisfies InlineKeyboard;
+
+const partialState = {
+  remaining: { openness: 0, awareness: 5, engagement: 7 },
+  isActiveCardAvailable: false,
+};
+const partialRandomRow = [{
+  text: "🎲 Случайная карта · 12",
+  callback_data: drawRandom,
+}];
+export const menuStockCases = {
+  [originalDeckId]: {
+    deckId: originalDeckId,
+    screen: main,
+    state: partialState,
+    keyboard: [
+      partialRandomRow,
+      [{ text: `${originalOpennessLabel} · 0`, callback_data: drawOpenness }],
+      [{ text: `${originalAwarenessLabel} · 5`, callback_data: drawAwareness }],
+      [{
+        text: `${originalEngagementLabel} · 7`,
+        callback_data: drawEngagement,
+      }],
+    ],
+  },
+  [testDeckId]: {
+    deckId: testDeckId,
+    screen: main,
+    state: partialState,
+    keyboard: [
+      partialRandomRow,
+      [{ text: `${testOpennessLabel} · 0`, callback_data: drawOpenness }],
+      [{ text: `${testAwarenessLabel} · 5`, callback_data: drawAwareness }],
+      [{ text: `${testEngagementLabel} · 7`, callback_data: drawEngagement }],
+    ],
+  },
+} as const;
 const mainMenu = `${menuTitle}\nВыберите, как получить практику.`;
 const helpKeyboard = [[{
   text: backButton,
