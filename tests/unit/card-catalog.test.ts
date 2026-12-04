@@ -8,12 +8,16 @@ import {
   publishCardCatalog,
   readCardCatalog,
 } from "../../scripts/card-catalog.ts";
-import { getLocalCatalogApiOrigin } from "../../src/lib/supabase/queries/catalog.ts";
+import {
+  getLocalCatalogApiOrigin,
+  hasCatalogEntries,
+} from "../../src/lib/supabase/queries/catalog.ts";
 import type { CardCatalogEntry } from "../../src/types/card-catalog.ts";
 import {
   catalogApiUrls,
   catalogExpected,
   catalogFailures,
+  catalogProbe,
   catalogSource,
   invalidCatalogSources,
   projectRoot,
@@ -180,3 +184,53 @@ Deno.test("локальный URL принимается, остальные о�
     });
   }
 });
+
+async function assertCatalogProbe(
+  { body, status }: { body: string; status: number },
+  verifyResult: (result: Promise<boolean>) => Promise<void>,
+) {
+  const { localApiUrl } = catalogApiUrls;
+  const { key, request } = catalogProbe;
+  const requests: Parameters<typeof fetch>[] = [];
+  const controller = new AbortController();
+  const fetchProbe: typeof fetch = (...incoming) => {
+    requests.push(incoming);
+    return Promise.resolve(new Response(body, { status }));
+  };
+
+  await verifyResult(
+    hasCatalogEntries(localApiUrl, key, controller.signal, fetchProbe),
+  );
+
+  assert.equal(requests.length, 1);
+  const [[target, init]] = requests;
+  assert.ok(init);
+  const { method, headers, redirect, signal } = init;
+  assert.equal(String(target), request.url);
+  assert.equal(method, request.method);
+  assert.equal(new Headers(headers).get(request.keyHeader), key);
+  assert.equal(redirect, request.redirect);
+  assert.ok(signal instanceof AbortSignal);
+  assert.equal(signal.aborted, false);
+  controller.abort();
+  assert.equal(signal.aborted, true);
+}
+
+for (const probeCase of catalogProbe.successes) {
+  const { title, result: expected } = probeCase;
+  Deno.test(title, () =>
+    assertCatalogProbe(probeCase, async (result) => {
+      assert.equal(await result, expected);
+    }));
+}
+
+for (const probeCase of catalogProbe.failures) {
+  Deno.test(
+    probeCase.title,
+    () =>
+      assertCatalogProbe(
+        probeCase,
+        (result) => assert.rejects(() => result, catalogProbe.error),
+      ),
+  );
+}

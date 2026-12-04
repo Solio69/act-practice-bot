@@ -2,14 +2,19 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import type { CardCatalogEntry } from "../../../types/card-catalog.ts";
 import { REJECT_REDIRECTS } from "../../http.ts";
+import { isRecord, isString } from "../../validation.ts";
 import { SERVER_CLIENT_OPTIONS } from "../constants.ts";
 import {
+  CARD_CATALOG_ID_COLUMN,
+  CARD_CATALOG_PROBE_LIMIT,
   CARD_CATALOG_TABLE,
   CARD_CATALOG_UNIQUE_KEY,
   CARD_PNG_CONTENT_TYPE,
   CARD_STORAGE_BUCKET,
+  CATALOG_CARD_ID_PATTERN,
   CATALOG_PUBLISH_COPY,
   CATALOG_REQUEST_TIMEOUT_MS,
+  LOCAL_CATALOG_READ_FAILED,
   LOCAL_SUPABASE_HOST,
   LOCAL_SUPABASE_PROTOCOL,
   LOCAL_SUPABASE_ROOT_PATH,
@@ -46,19 +51,49 @@ export function getLocalCatalogApiOrigin(apiUrl: string): string {
   return origin;
 }
 
-const fetchCatalog: typeof fetch = (target, options) => {
-  const timeout = AbortSignal.timeout(CATALOG_REQUEST_TIMEOUT_MS);
-  const signal = options?.signal
-    ? AbortSignal.any([options.signal, timeout])
-    : timeout;
-  return fetch(target, { ...options, signal, redirect: REJECT_REDIRECTS });
-};
-
-export function createCardCatalogClient(apiUrl: string, key: string) {
+export function createCardCatalogClient(
+  apiUrl: string,
+  key: string,
+  request?: typeof fetch,
+) {
+  const fetchCatalog: typeof fetch = (target, options) => {
+    const sendRequest = request ?? fetch;
+    const timeout = AbortSignal.timeout(CATALOG_REQUEST_TIMEOUT_MS);
+    const signal = options?.signal
+      ? AbortSignal.any([options.signal, timeout])
+      : timeout;
+    return sendRequest(target, {
+      ...options,
+      signal,
+      redirect: REJECT_REDIRECTS,
+    });
+  };
   return createClient(apiUrl, key, {
     ...SERVER_CLIENT_OPTIONS,
     global: { fetch: fetchCatalog },
   });
+}
+
+export async function hasCatalogEntries(
+  apiUrl: string,
+  key: string,
+  signal: AbortSignal,
+  request: typeof fetch,
+): Promise<boolean> {
+  const origin = getLocalCatalogApiOrigin(apiUrl);
+  const client = createCardCatalogClient(origin, key, request);
+  const { data, error } = await client.from(CARD_CATALOG_TABLE)
+    .select(CARD_CATALOG_ID_COLUMN)
+    .limit(CARD_CATALOG_PROBE_LIMIT)
+    .abortSignal(signal);
+  const isExpectedResult = Array.isArray(data) &&
+    data.length <= CARD_CATALOG_PROBE_LIMIT &&
+    data.every((item) =>
+      isRecord(item) && isString(item.id) &&
+      CATALOG_CARD_ID_PATTERN.test(item.id)
+    );
+  if (error || !isExpectedResult) throw new Error(LOCAL_CATALOG_READ_FAILED);
+  return data.length > 0;
 }
 
 export function createCardImageReader(storage: SupabaseClient["storage"]) {
@@ -70,9 +105,13 @@ export function createCardImageReader(storage: SupabaseClient["storage"]) {
   };
 }
 
-export function createCatalogPublisher(apiUrl: string, key: string) {
+export function createCatalogPublisher(
+  apiUrl: string,
+  key: string,
+  request: typeof fetch,
+) {
   const origin = getLocalCatalogApiOrigin(apiUrl);
-  const client = createCardCatalogClient(origin, key);
+  const client = createCardCatalogClient(origin, key, request);
   const { storage } = client;
   const files = storage.from(CARD_STORAGE_BUCKET);
   const readCardImage = createCardImageReader(storage);

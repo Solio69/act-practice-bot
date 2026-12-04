@@ -20,12 +20,12 @@ import { applyDeckAction } from "../deck-access.ts";
 import {
   CAN_DELIVER_DECK_RESPONSE_RPC,
   CARD_ISSUANCE_COPY,
-  CATALOG_CARD_ID_PATTERN,
   CATALOG_CARD_IMAGE_PATTERN,
   READ_ACTIVE_CARD_RPC,
   READ_CARD_MENU_STATE_RPC,
   READ_CARD_RESET_VERSION_RPC,
 } from "./card-issuance.constants.ts";
+import { CATALOG_CARD_ID_PATTERN } from "./catalog.constants.ts";
 import { createCardCatalogClient, createCardImageReader } from "./catalog.ts";
 
 const {

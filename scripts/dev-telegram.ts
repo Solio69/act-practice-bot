@@ -3,7 +3,6 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import { resolve } from "node:path";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseEnv } from "node:util";
@@ -26,6 +25,7 @@ import {
   TELEGRAM_ENV,
   WEBHOOK_SECRET_HEADER,
 } from "../src/telegram/protocol.ts";
+import { registerAndReportDevReadiness } from "./dev-readiness.ts";
 import {
   ABORT_LISTENER_OPTIONS,
   BASE64URL,
@@ -46,7 +46,6 @@ import {
   FORCE_STOP_SIGNAL,
   FORWARDED_WEBHOOK_HEADERS,
   INTERACTIVE_SHUTDOWN_SIGNALS,
-  LEGACY_TELEGRAM_OWNER_ID_ENV,
   LOCAL_PROBE_INTERVAL_MS,
   MAX_UPDATE_BYTES,
   PROCESS_EVENT,
@@ -63,9 +62,8 @@ import {
   STARTUP_TIMEOUT_MS,
   STDIO,
   SUCCESS_EXIT_CODE,
-  SUPABASE_BIN_DIRECTORY,
-  SUPABASE_BINARY,
   SUPABASE_START_STEPS,
+  TELEGRAM_CHILD_ENV_KEYS,
   TUNNEL_ARGS,
   UNREFERENCED_DELAY_OPTIONS,
   UTF8,
@@ -73,9 +71,8 @@ import {
   WEBHOOK_SECRET_BYTES,
   WEBHOOK_SECRET_ENV_LINE,
   WEBHOOK_SECRET_PATTERN,
-  WINDOWS_PLATFORM,
-  WINDOWS_SUPABASE_BINARY,
 } from "./dev-telegram.constants.ts";
+import { resolveLocalSupabaseBinary } from "./local-supabase.ts";
 import { QuickTunnelError, startQuickTunnel } from "./quick-tunnel.ts";
 
 const { POST } = HTTP_METHOD;
@@ -108,7 +105,6 @@ const {
   openingTunnel,
   checkingPublicRoute,
   publicRouteUnavailable,
-  ready: readyMessage,
   startFailed,
 } = DEV_RUNNER_COPY;
 
@@ -266,9 +262,7 @@ function runProcess(
   isService = false,
 ) {
   const env = { ...process.env };
-  delete env[BOT_TOKEN];
-  delete env[LEGACY_TELEGRAM_OWNER_ID_ENV];
-  delete env[WEBHOOK_SECRET];
+  for (const name of TELEGRAM_CHILD_ENV_KEYS) delete env[name];
 
   const child = spawn(executable, args, {
     cwd: PROJECT_DIR,
@@ -412,9 +406,7 @@ async function startSupabase(
   stopped: Promise<void>,
   secret: string,
 ): Promise<void> {
-  const isWindows = process.platform === WINDOWS_PLATFORM;
-  const binary = isWindows ? WINDOWS_SUPABASE_BINARY : SUPABASE_BINARY;
-  const supabase = resolve(SUPABASE_BIN_DIRECTORY, binary);
+  const supabase = resolveLocalSupabaseBinary();
 
   console.log(startingSupabase);
   for (const [name, args] of SUPABASE_START_STEPS) {
@@ -491,9 +483,10 @@ async function main(): Promise<void> {
 
     await startSupabase(start, signal, stopped, secret);
     const publicUrl = await openPublicWebhook(start, cloudflared, shutdown);
-    await registerWebhook(token, publicUrl, secret, signal);
-
-    console.log(readyMessage);
+    await registerAndReportDevReadiness(
+      () => registerWebhook(token, publicUrl, secret, signal),
+      signal,
+    );
     await stopped;
     signal.throwIfAborted();
   } catch (error) {

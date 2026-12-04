@@ -1,5 +1,6 @@
 import { join, resolve } from "node:path";
 
+import { HTTP_METHOD, HTTP_STATUS } from "../../src/lib/http.ts";
 import { cardPngExtension, cardPngSamples } from "./card-png.ts";
 
 const projectName = "ACT практики бот";
@@ -266,4 +267,65 @@ export const catalogApiUrls = {
     `${localApiOrigin}?key=masked-example`,
   ],
   invalidUrlMessage: "Для импорта нужен локальный Supabase на 127.0.0.1.",
+} as const;
+
+const { GET } = HTTP_METHOD;
+const { OK, UNAUTHORIZED } = HTTP_STATUS;
+const catalogProbeKey = "fixture-catalog-service-key";
+const probeRestPath = "rest/v1/act_cards?select=id&limit=1";
+const populatedResult = [{ id: "O01" }];
+const catalogProbeError = {
+  message: "Не удалось прочитать локальный каталог карт.",
+};
+
+export const catalogProbe = {
+  key: catalogProbeKey,
+  request: {
+    url: `${localApiOrigin}/${probeRestPath}`,
+    method: GET,
+    keyHeader: "apikey",
+    redirect: "error",
+  },
+  successes: [
+    {
+      title: "проверка видит непустой каталог",
+      body: JSON.stringify(populatedResult),
+      status: OK,
+      result: true,
+    },
+    {
+      title: "проверка видит пустой каталог",
+      body: "[]",
+      status: OK,
+      result: false,
+    },
+  ],
+  failures: [
+    {
+      title: "ошибка REST не считается пустым каталогом",
+      body: JSON.stringify({ message: catalogProbeKey }),
+      status: UNAUTHORIZED,
+    },
+    {
+      title: "повреждённый JSON не считается пустым каталогом",
+      body: "[",
+      status: OK,
+    },
+    {
+      title: "неверная форма ответа не считается пустым каталогом",
+      body: JSON.stringify({ id: 1 }),
+      status: OK,
+    },
+    {
+      title: "неверная строка не считается непустым каталогом",
+      body: JSON.stringify([{ id: null }]),
+      status: OK,
+    },
+    {
+      title: "ID вне формата карточки не считается подтверждением каталога",
+      body: JSON.stringify([{ id: "?" }]),
+      status: OK,
+    },
+  ],
+  error: catalogProbeError,
 } as const;

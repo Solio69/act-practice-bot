@@ -58,5 +58,5 @@ Spec Kit. Перед правкой кода прочитай [конститу�
 `fix: 001-example-feature`. Pull request и выпуск выполняет пользователь.
 
 <!-- SPECKIT START -->
-Текущий план фичи [Доступ к оригинальной колоде](specs/012-original-deck-access/plan.md).
+Текущий план фичи [Строка готовности DEV](specs/013-dev-readiness/plan.md).
 <!-- SPECKIT END -->

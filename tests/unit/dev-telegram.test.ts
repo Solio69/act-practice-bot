@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import { registerAndReportDevReadiness } from "../../scripts/dev-readiness.ts";
 import {
   getProxyHeaders,
   registerWebhook,
@@ -7,14 +8,42 @@ import {
   verifyDevBot,
 } from "../../scripts/dev-telegram.ts";
 import {
+  beforeCatalogCheck,
+  beforeRegistration,
   commandsRejected,
   differentWebhook,
   duplicateSecretEnv,
+  failedRegistration,
+  nonTerminalReadiness,
   proxyRequests,
+  readinessCatalogCases,
   registration,
+  terminalReadinessCases,
   wrongBot,
 } from "../fixtures/dev-telegram.ts";
 import { testBotToken, testWebhookSecret } from "../fixtures/telegram.ts";
+
+const successfulRegistration = () => Promise.resolve();
+const readPopulatedCatalog = (): Promise<boolean> => Promise.resolve(true);
+
+function recordReadiness({
+  registerWebhook = successfulRegistration,
+  readCatalog = readPopulatedCatalog,
+  terminal = nonTerminalReadiness,
+} = {}) {
+  const lines: string[] = [];
+  const observation = { lines, reads: 0 };
+  const { signal } = new AbortController();
+  const pending = registerAndReportDevReadiness(registerWebhook, signal, {
+    ...terminal,
+    writeLine: (line) => lines.push(line),
+    readCatalog: () => {
+      observation.reads++;
+      return readCatalog();
+    },
+  });
+  return { observation, pending };
+}
 
 function mockBotApi(responses: Record<string, unknown>) {
   const calls: {
@@ -43,6 +72,60 @@ Deno.test("DEV-скрипт проверяет точное имя бота", as
   };
 
   await assert.rejects(verifyDevBot(testBotToken, signal, request), error);
+});
+
+for (const { title, expected, ...terminal } of terminalReadinessCases) {
+  Deno.test(title, async () => {
+    const { observation, pending } = recordReadiness({ terminal });
+    await pending;
+    assert.deepEqual(observation.lines, expected);
+  });
+}
+
+for (const { title, result, expected } of readinessCatalogCases) {
+  Deno.test(title, async () => {
+    const { observation, pending } = recordReadiness({
+      readCatalog: () =>
+        result instanceof Error
+          ? Promise.reject(result)
+          : Promise.resolve(result),
+    });
+    await pending;
+    assert.deepEqual(observation.lines, expected);
+  });
+}
+
+Deno.test("готовность видна, пока каталог ещё проверяется", async () => {
+  const catalogCheck = Promise.withResolvers<boolean>();
+  const { observation, pending } = recordReadiness({
+    readCatalog: () => catalogCheck.promise,
+  });
+  await Promise.resolve();
+  assert.deepEqual(observation.lines, beforeCatalogCheck);
+  catalogCheck.resolve(true);
+  await pending;
+  assert.deepEqual(observation.lines, beforeCatalogCheck);
+});
+
+Deno.test("до подтверждения вебхука готовность и проверка каталога ждут", async () => {
+  const registrationCheck = Promise.withResolvers<void>();
+  const { observation, pending } = recordReadiness({
+    registerWebhook: () => registrationCheck.promise,
+  });
+  await Promise.resolve();
+  assert.deepEqual(observation, beforeRegistration);
+  registrationCheck.resolve();
+  await pending;
+  assert.deepEqual(observation.lines, beforeCatalogCheck);
+  assert.equal(observation.reads, 1);
+});
+
+Deno.test("отказ регистрации не объявляет готовность и пропускает каталог", async () => {
+  const { observation, pending } = recordReadiness({
+    registerWebhook: () => Promise.reject(failedRegistration),
+  });
+  await assert.rejects(pending, failedRegistration);
+  assert.deepEqual(observation, beforeRegistration);
 });
 
 Deno.test("регистрация DEV включает сообщения, callback и команды личных чатов", async () => {
