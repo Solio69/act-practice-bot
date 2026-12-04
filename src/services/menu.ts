@@ -8,7 +8,9 @@ import type {
 } from "../types/card-catalog.ts";
 import { DECK_ID, type DeckId } from "../types/deck.ts";
 import {
+  LEGACY_RESET_CONFIRM_ACTION,
   MENU_CALLBACK,
+  MENU_CALLBACK_SEPARATOR,
   MENU_CARD_COUNT_FORMS,
   MENU_CARD_COUNT_RULES,
   MENU_CATEGORIES,
@@ -89,11 +91,8 @@ export interface CardPhoto {
   replyMarkup: MenuMessage["replyMarkup"];
 }
 
-export function resolveDeck(
-  telegramUserId: number,
-  ownerId: number | undefined,
-): DeckId {
-  return telegramUserId === ownerId ? ORIGINAL : TEST;
+export function resolveDeck(useOriginalDeck: boolean): DeckId {
+  return useOriginalDeck ? ORIGINAL : TEST;
 }
 
 const createButton = (text: string, callback: MenuCallback): MenuButton => ({
@@ -263,19 +262,30 @@ export function isMenuEntryVersion(value: unknown): value is string {
 }
 
 export function readResetAction(action: string | undefined) {
-  const isUnversioned = action === RESET_CANCEL || action === RESET_CONFIRM;
-  if (isUnversioned) return { type: action, entryVersion: undefined };
+  if (action === RESET_CANCEL) return { type: RESET_CANCEL } as const;
+  if (action === RESET_CONFIRM) return LEGACY_RESET_CONFIRM_ACTION;
 
   if (!action?.startsWith(MENU_RESET_CONFIRM_PREFIX)) return;
-  const entryVersion = action.slice(resetConfirmPrefixLength);
-  const isValidVersion = isMenuEntryVersion(entryVersion);
-  if (isValidVersion) return { type: RESET_CONFIRM, entryVersion };
+  const target = action.slice(resetConfirmPrefixLength);
+  const isLegacyConfirmation = MENU_ENTRY_VERSION_PATTERN.test(target);
+  if (isLegacyConfirmation) return LEGACY_RESET_CONFIRM_ACTION;
+
+  const [deckId, version, extra] = target.split(MENU_CALLBACK_SEPARATOR, 3);
+  const isKnownDeck = deckId === ORIGINAL || deckId === TEST;
+  const isInvalidVersion = version !== undefined &&
+    !isMenuEntryVersion(version);
+  if (!isKnownDeck || extra !== undefined || isInvalidVersion) return;
+  return { type: RESET_CONFIRM, deckId, entryVersion: version ?? null };
 }
 
-export function renderResetPrompt(entryVersion: string | null): MenuMessage {
+export function renderResetPrompt(
+  deckId: DeckId,
+  entryVersion: string | null,
+): MenuMessage {
+  const deckAction = `${MENU_RESET_CONFIRM_PREFIX}${deckId}` as const;
   const confirmAction = entryVersion === null
-    ? RESET_CONFIRM
-    : `${MENU_RESET_CONFIRM_PREFIX}${entryVersion}` as const;
+    ? deckAction
+    : `${deckAction}${MENU_CALLBACK_SEPARATOR}${entryVersion}` as const;
   return {
     text: resetPrompt,
     replyMarkup: {

@@ -1,8 +1,5 @@
 import { isRecord, isSafeInteger, isString } from "../lib/validation.ts";
-import {
-  COMMAND_SEPARATOR_PATTERN,
-  DECIMAL_USER_ID_PATTERN,
-} from "./constants.ts";
+import { COMMAND_SEPARATOR_PATTERN } from "./constants.ts";
 import {
   CALLBACK_QUERY_UPDATE_TYPE,
   HELP_COMMAND,
@@ -27,15 +24,6 @@ type TelegramMenuEvent = {
 
 function isPositiveTelegramId(id: unknown): id is number {
   return isSafeInteger(id) && id > 0;
-}
-
-export function parseTelegramOwnerId(
-  value: string | undefined,
-): number | undefined {
-  const isDecimal = value !== undefined && DECIMAL_USER_ID_PATTERN.test(value);
-  if (!isDecimal) return;
-  const id = Number(value);
-  if (isPositiveTelegramId(id)) return id;
 }
 
 function privateUserId(chat: unknown, from: unknown): number | undefined {

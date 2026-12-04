@@ -71,12 +71,12 @@ interface CardResponse extends CardDrawResult {
 
 export interface WebhookDependencies {
   secret: string;
-  ownerId?: number;
+  readDeckAccess: (userId: number) => Promise<boolean>;
   registerStart: (
     userId: number,
     deckId: DeckId,
     updateId: number,
-  ) => Promise<boolean>;
+  ) => Promise<boolean | null>;
   readResetVersion: (userId: number, deckId: DeckId) => Promise<string | null>;
   resetCardProgress: (
     userId: number,
@@ -89,14 +89,11 @@ export interface WebhookDependencies {
     userId: number,
     deckId: DeckId,
   ) => Promise<ActiveCardReadResult>;
-  readCardResetEpoch: (
+  canDeliverDeckResponse: (
     userId: number,
     deckId: DeckId,
-  ) => Promise<string | null>;
-  canDeliverCardUpdate: (
-    userId: number,
-    deckId: DeckId,
-    updateId: number,
+    updateId: number | null,
+    resetVersion: string | null,
   ) => Promise<boolean>;
   drawCard: (
     userId: number,
@@ -128,14 +125,13 @@ function respond(status: number, headers?: HeadersInit): Response {
 export function createWebhookHandler(
   {
     secret,
-    ownerId,
+    readDeckAccess,
     registerStart,
     readResetVersion,
     resetCardProgress,
     readMenuState,
     readActiveCard,
-    readCardResetEpoch,
-    canDeliverCardUpdate,
+    canDeliverDeckResponse,
     drawCard,
     restartCategory,
     readCardImage,
@@ -147,6 +143,8 @@ export function createWebhookHandler(
 ) {
   const expectedSecret = encoder.encode(secret);
   const { length: expectedSecretLength } = expectedSecret;
+  const readAvailableDeck = async (userId: number) =>
+    resolveDeck(await readDeckAccess(userId));
   const tryReadMenuState = (userId: number, deckId: DeckId) =>
     readMenuState(userId, deckId).catch(() => undefined);
 
@@ -177,13 +175,14 @@ export function createWebhookHandler(
       const entryVersion = await readResetVersion(userId, deckId)
         .catch(() => undefined);
       if (entryVersion === undefined) return respond(SERVICE_UNAVAILABLE);
-      await sendMessage(userId, renderResetPrompt(entryVersion));
+      await sendMessage(userId, renderResetPrompt(deckId, entryVersion));
       return respond(OK);
     }
 
     const isFirstStart = await registerStart(userId, deckId, updateId)
       .catch(() => undefined);
     if (isFirstStart === undefined) return respond(SERVICE_UNAVAILABLE);
+    if (isFirstStart === null) return respond(OK);
     const state = await tryReadMenuState(userId, deckId);
     if (state === undefined) return respond(SERVICE_UNAVAILABLE);
     const screen = isFirstStart ? INTRO : MAIN;
@@ -196,24 +195,25 @@ export function createWebhookHandler(
     deckId: DeckId,
     messageId: number,
     updateId: number,
-    { type: resetType, entryVersion }: ResetAction,
+    reset: ResetAction,
   ): Promise<Response> {
-    const isConfirmed = resetType === RESET_CONFIRM;
-    const confirmation = isConfirmed
-      ? await resetCardProgress(userId, deckId, updateId, entryVersion ?? null)
+    const isConfirmed = reset.type === RESET_CONFIRM;
+    const isMatchingConfirmation = isConfirmed && reset.deckId === deckId;
+    const confirmation = isMatchingConfirmation
+      ? await resetCardProgress(userId, deckId, updateId, reset.entryVersion)
         .then((remaining) =>
           remaining === null
             ? null
             : { remaining, isActiveCardAvailable: false }
         ).catch(() => undefined)
-      : undefined;
-    const isStale = confirmation === null;
+      : null;
+    const isStale = isConfirmed && confirmation === null;
     return respondWithCallbackAnswer(queryId, async () => {
-      if (isStale) return respond(OK);
       const state = isConfirmed
         ? confirmation
         : await tryReadMenuState(userId, deckId);
       if (state === undefined) return respond(SERVICE_UNAVAILABLE);
+      if (state === null) return respond(OK);
       await editMessage(
         userId,
         messageId,
@@ -259,11 +259,14 @@ export function createWebhookHandler(
       if (cardDeck !== deckId) return respond(SERVICE_UNAVAILABLE);
       const photo = await readCardImage(path);
       const isRestartAvailable = exhaustedCategory === category;
-      return await deliverCardResponse(canDeliver, () =>
-        sendCardPhoto(
-          userId,
-          renderCardPhoto(deckId, category, photo, isRestartAvailable),
-        ));
+      return await deliverCardResponse(
+        canDeliver,
+        () =>
+          sendCardPhoto(
+            userId,
+            renderCardPhoto(deckId, category, photo, isRestartAvailable),
+          ),
+      );
     });
   }
 
@@ -308,7 +311,8 @@ export function createWebhookHandler(
         resetAction,
       );
     }
-    const canDeliver = () => canDeliverCardUpdate(userId, deckId, updateId);
+    const canDeliver = () =>
+      canDeliverDeckResponse(userId, deckId, updateId, null);
     const selection = readDrawCategory(action);
     if (selection !== undefined) {
       return await respondWithCard(
@@ -329,8 +333,8 @@ export function createWebhookHandler(
           return {
             card,
             exhaustedCategory: null,
-            canDeliver: async () =>
-              await readCardResetEpoch(userId, deckId) === resetVersion,
+            canDeliver: () =>
+              canDeliverDeckResponse(userId, deckId, null, resetVersion),
           };
         },
       );
@@ -381,7 +385,8 @@ export function createWebhookHandler(
     if (!event) return respond(OK);
 
     const { userId, type } = event;
-    const deckId = resolveDeck(userId, ownerId);
+    const deckId = await readAvailableDeck(userId).catch(() => undefined);
+    if (deckId === undefined) return respond(SERVICE_UNAVAILABLE);
     try {
       return type === MESSAGE_UPDATE_TYPE
         ? await respondToMessage(event, deckId, updateId)

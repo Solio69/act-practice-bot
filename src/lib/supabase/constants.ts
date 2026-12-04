@@ -1,6 +1,14 @@
-export const REGISTER_MENU_START_RPC = "act_register_menu_start";
-export const MENU_STATE_TIMEOUT_MS = 5_000;
+export const APPLY_DECK_ACTION_RPC = "act_apply_deck_action";
+export const READ_DECK_ACCESS_RPC = "act_read_deck_access";
+export const SUPABASE_RPC_TIMEOUT_MS = 5_000;
+export const DECK_ACTION = {
+  START: "start",
+  DRAW: "draw",
+  RESTART: "restart",
+  RESET: "reset",
+} as const;
 export const MENU_START_REGISTRATION_FAILED = "Menu start registration failed";
+export const DECK_ACCESS_READ_FAILED = "Reading deck access failed";
 export const SERVER_CLIENT_OPTIONS = {
   auth: { autoRefreshToken: false, persistSession: false },
 };

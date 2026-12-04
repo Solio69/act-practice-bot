@@ -1,8 +1,9 @@
-import { HTTP_METHOD } from "../../src/lib/http.ts";
+import { HTTP_METHOD, HTTP_STATUS } from "../../src/lib/http.ts";
 import { cardPngExtension, cardPngSamples } from "./card-png.ts";
 import { originalDeckId, resetVersion, testDeckId } from "./menu.ts";
 
 const { POST } = HTTP_METHOD;
+const { BAD_REQUEST } = HTTP_STATUS;
 const apiUrl = "https://card-state.test";
 const serviceKey = "synthetic-service-key";
 const userId = 123456;
@@ -10,12 +11,14 @@ const updateId = 123457;
 const rpcPath = "rest/v1/rpc";
 const menuStateRpc = "act_read_card_menu_state";
 const activeCardRpc = "act_read_active_card_with_reset_version";
-const drawRpc = "act_draw_card_with_status";
-const restartRpc = "act_restart_category";
+const applyActionRpc = "act_apply_deck_action";
+const readAccessRpc = "act_read_deck_access";
+const startAction = "start";
+const drawAction = "draw";
+const restartAction = "restart";
+const resetAction = "reset";
 const resetVersionRpc = "act_read_card_reset_version";
-const resetEpochRpc = "act_read_card_reset_epoch";
-const resetProgressRpc = "act_reset_card_progress";
-const checkDeliveryRpc = "act_can_deliver_card_update";
+const checkDeliveryRpc = "act_can_deliver_deck_response";
 const invalidVersion = "invalid-version";
 const cardId = "M02";
 const cardCategory = "awareness";
@@ -35,36 +38,52 @@ const menuSnapshot = { remaining, is_active_card_available: true };
 const drawnCard = { card: activeCard, exhausted_category: null };
 const exhaustedCategory = { card: null, exhausted_category: cardCategory };
 const emptyDraw = { card: null, exhausted_category: null };
+const emptyDrawResult = { card: null, exhaustedCategory: null };
+const guarded = (result: unknown) => ({ result });
 const lastCard = {
-  response: { ...drawnCard, exhausted_category: cardCategory },
+  response: guarded({ ...drawnCard, exhausted_category: cardCategory }),
   result: { card: activeCard, exhaustedCategory: cardCategory },
 };
 const wrongDeckPath = `${originalDeckId}/${cardId}/${imageName}`;
 const event = { p_update_id: updateId };
-const categoryAction = { ...event, p_category: cardCategory };
 const restoredCount = 8;
 const restoredPool = { openness: 8, awareness: 8, engagement: 8 };
+const rejectedResponse = { message: "Synthetic PostgREST failure" };
 
 function rpcRequest(
   name: string,
   parameters?: {
-    p_update_id: number;
+    p_update_id: number | null;
+    p_action?: string;
     p_category?: string | null;
     p_entry_version?: string | null;
+    p_reset_version?: string | null;
   },
+  deckId: string | null = testDeckId,
 ) {
+  const deckScope = deckId === null ? {} : { p_deck_id: deckId };
   return {
     url: `${apiUrl}/${rpcPath}/${name}`,
     method: POST,
-    body: { p_telegram_user_id: userId, p_deck_id: testDeckId, ...parameters },
+    body: { p_telegram_user_id: userId, ...deckScope, ...parameters },
   };
 }
 
-const categoryDrawRequest = rpcRequest(drawRpc, categoryAction);
-const randomDrawRequest = rpcRequest(drawRpc, {
-  ...event,
-  p_category: null,
-});
+function deckActionRequest(
+  action: string,
+  category: string | null = null,
+  entryVersion: string | null = null,
+) {
+  return rpcRequest(applyActionRpc, {
+    ...event,
+    p_action: action,
+    p_category: category,
+    p_entry_version: entryVersion,
+  });
+}
+
+const categoryDrawRequest = deckActionRequest(drawAction, cardCategory);
+const randomDrawRequest = deckActionRequest(drawAction);
 const categoryDraw = {
   request: categoryDrawRequest,
   category: cardCategory,
@@ -72,16 +91,25 @@ const categoryDraw = {
 const randomDraw = { request: randomDrawRequest, category: null };
 const versionedReset = {
   entryVersion: resetVersion,
-  request: rpcRequest(resetProgressRpc, {
-    ...event,
-    p_entry_version: resetVersion,
-  }),
+  request: deckActionRequest(resetAction, null, resetVersion),
 };
 const unversionedReset = {
   entryVersion: null,
-  request: rpcRequest(resetProgressRpc, { ...event, p_entry_version: null }),
+  request: deckActionRequest(resetAction),
 };
-const versionCases = { outcomes: [resetVersion, null], invalidVersion };
+const deliveryCases = [
+  { updateId, resetVersion: null, response: true },
+  { updateId: null, resetVersion, response: false },
+  { updateId: null, resetVersion: null, response: true },
+].map(({ updateId, resetVersion, response }) => ({
+  updateId,
+  resetVersion,
+  response,
+  request: rpcRequest(checkDeliveryRpc, {
+    p_update_id: updateId,
+    p_reset_version: resetVersion,
+  }),
+}));
 
 export const issuanceAdapterCase = {
   apiUrl,
@@ -89,6 +117,27 @@ export const issuanceAdapterCase = {
   userId,
   updateId,
   deckId: testDeckId,
+  access: {
+    request: rpcRequest(readAccessRpc, undefined, null),
+    outcomes: [true, false],
+    invalidResponses: [null, 0, "false"],
+    rejectedResponse,
+    rejectedStatus: BAD_REQUEST,
+    rejection: { message: "Reading deck access failed" },
+  },
+  start: {
+    request: deckActionRequest(startAction),
+    outcomes: [
+      { response: guarded(true), result: true },
+      { response: guarded(false), result: false },
+      { response: null, result: null },
+    ],
+    invalidResponses: [guarded(null), guarded(1), {}, {
+      result: true,
+      extra: false,
+    }],
+    rejection: { message: "Menu start registration failed" },
+  },
   menu: {
     request: rpcRequest(menuStateRpc),
     response: menuSnapshot,
@@ -127,69 +176,89 @@ export const issuanceAdapterCase = {
     outcomes: [
       {
         ...categoryDraw,
-        response: drawnCard,
+        response: guarded(drawnCard),
         result: { card: activeCard, exhaustedCategory: null },
       },
       {
         ...categoryDraw,
-        response: exhaustedCategory,
+        response: guarded(exhaustedCategory),
         result: { card: null, exhaustedCategory: cardCategory },
       },
       { ...categoryDraw, ...lastCard },
       {
         ...randomDraw,
-        response: emptyDraw,
-        result: { card: null, exhaustedCategory: null },
+        response: guarded(emptyDraw),
+        result: emptyDrawResult,
       },
       { ...randomDraw, ...lastCard },
+      {
+        ...randomDraw,
+        response: null,
+        result: emptyDrawResult,
+      },
     ],
     rejection: { message: "Card draw failed" },
     invalidResponses: [
-      { ...exhaustedCategory, exhausted_category: unknownCategory },
-      { ...exhaustedCategory, exhausted_category: otherCategory },
-      { ...drawnCard, exhausted_category: otherCategory },
-      { ...drawnCard, card: { ...activeCard, category: otherCategory } },
-      { ...drawnCard, card: { ...activeCard, storage_path: wrongDeckPath } },
+      guarded({ ...exhaustedCategory, exhausted_category: unknownCategory }),
+      guarded({ ...exhaustedCategory, exhausted_category: otherCategory }),
+      guarded({ ...drawnCard, exhausted_category: otherCategory }),
+      guarded({
+        ...drawnCard,
+        card: { ...activeCard, category: otherCategory },
+      }),
+      guarded({
+        ...drawnCard,
+        card: { ...activeCard, storage_path: wrongDeckPath },
+      }),
+      guarded(null),
     ],
-    invalidRandomResponse: exhaustedCategory,
+    invalidRandomResponse: guarded(exhaustedCategory),
   },
   restart: {
     category: cardCategory,
-    request: rpcRequest(restartRpc, categoryAction),
-    outcomes: [restoredCount, null],
+    request: deckActionRequest(restartAction, cardCategory),
+    outcomes: [
+      { response: guarded(restoredCount), result: restoredCount },
+      { response: guarded(null), result: null },
+      { response: null, result: null },
+    ],
     rejection: { message: "Card category restart failed" },
     invalidResponses: [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, [
       restoredCount,
-    ]],
+    ]].map(guarded),
   },
   resetVersion: {
-    ...versionCases,
-    title: "адаптер отличает версию запроса сброса от пустой и невалидной",
+    outcomes: [resetVersion, null],
+    invalidVersion,
     request: rpcRequest(resetVersionRpc),
     rejection: { message: "Reading card reset version failed" },
   },
-  resetEpoch: {
-    ...versionCases,
-    title: "адаптер отличает эпоху сброса от пустой и невалидной",
-    request: rpcRequest(resetEpochRpc),
-    rejection: { message: "Reading card reset epoch failed" },
-  },
   reset: {
     outcomes: [
-      { ...versionedReset, response: restoredPool },
-      { ...unversionedReset, response: restoredPool },
-      { ...versionedReset, response: null },
+      {
+        ...versionedReset,
+        response: guarded(restoredPool),
+        result: restoredPool,
+      },
+      {
+        ...unversionedReset,
+        response: guarded(restoredPool),
+        result: restoredPool,
+      },
+      { ...versionedReset, response: guarded(null), result: null },
+      { ...versionedReset, response: null, result: null },
     ],
     invalid: {
       ...versionedReset,
-      response: { ...restoredPool, engagement: -1 },
+      response: guarded({ ...restoredPool, engagement: -1 }),
     },
     rejection: { message: "Resetting card progress failed" },
   },
   delivery: {
-    request: rpcRequest(checkDeliveryRpc, event),
-    outcomes: [true, false],
+    cases: deliveryCases,
     invalid: { can_deliver: true },
-    rejection: { message: "Checking card update delivery failed" },
+    rejectedResponse,
+    rejectedStatus: BAD_REQUEST,
+    rejection: { message: "Checking deck response delivery failed" },
   },
 } as const;

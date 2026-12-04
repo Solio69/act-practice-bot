@@ -24,7 +24,14 @@ const { OPENNESS, AWARENESS, ENGAGEMENT } = CARD_CATEGORY;
 const { RESET_CONFIRM } = MENU_CALLBACK;
 const { DRAW_RANDOM, DRAW_OPENNESS, DRAW_AWARENESS, DRAW_ENGAGEMENT } =
   MENU_CALLBACK;
-export const MENU_RESET_CONFIRM_PREFIX = `${RESET_CONFIRM}:` as const;
+export const MENU_CALLBACK_SEPARATOR = ":";
+export const MENU_RESET_CONFIRM_PREFIX =
+  `${RESET_CONFIRM}${MENU_CALLBACK_SEPARATOR}` as const;
+export const LEGACY_RESET_CONFIRM_ACTION = {
+  type: RESET_CONFIRM,
+  deckId: null,
+  entryVersion: null,
+} as const;
 export const MENU_RESTART_CATEGORY_PREFIX = "menu:restart:";
 export const MENU_RESTART_CATEGORY_ACTIONS: ReadonlyMap<string, CardCategory> =
   new Map(

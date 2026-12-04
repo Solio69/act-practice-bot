@@ -1,44 +1,49 @@
 import assert from "node:assert/strict";
 
+import { HTTP_STATUS } from "../../src/lib/http.ts";
+import { createMenuState } from "../../src/lib/supabase/admin.ts";
 import { createCardIssuanceState } from "../../src/lib/supabase/queries/card-issuance.ts";
 import { issuanceAdapterCase } from "../fixtures/card-issuance.ts";
 
+const { OK } = HTTP_STATUS;
 const {
   apiUrl,
   serviceKey,
   userId,
   updateId,
   deckId,
+  access,
+  start,
   menu,
   active,
   draw,
   restart,
   resetVersion,
-  resetEpoch,
   reset,
   delivery,
 } = issuanceAdapterCase;
+const { readDeckAccess, registerStart } = createMenuState(apiUrl, serviceKey);
 const {
   readMenuState,
   readActiveCard,
   drawCard,
   restartCategory,
   readResetVersion,
-  readCardResetEpoch,
   resetCardProgress,
-  canDeliverCardUpdate,
+  canDeliverDeckResponse,
 } = createCardIssuanceState(apiUrl, serviceKey);
 
 async function assertRpc<T>(
   expectedRequest: typeof menu.request,
   response: unknown,
   action: () => Promise<T>,
+  status: number = OK,
 ): Promise<T> {
   const originalFetch = globalThis.fetch;
   const requests: Parameters<typeof fetch>[] = [];
   globalThis.fetch = (...request) => {
     requests.push(request);
-    return Promise.resolve(Response.json(response));
+    return Promise.resolve(Response.json(response, { status }));
   };
 
   let result: T;
@@ -60,6 +65,49 @@ async function assertRpc<T>(
   assert.deepEqual(JSON.parse(body), expectedBody);
   return result;
 }
+
+Deno.test("адаптер читает настройку колоды только по Telegram ID и различает true и false", async () => {
+  const { request, outcomes } = access;
+  for (const response of outcomes) {
+    const result = await assertRpc(
+      request,
+      response,
+      () => readDeckAccess(userId),
+    );
+    assert.equal(result, response);
+  }
+});
+
+Deno.test("адаптер доступа отклоняет ошибку RPC и ответ, отличный от boolean", async () => {
+  const {
+    request,
+    invalidResponses,
+    rejectedResponse,
+    rejectedStatus,
+    rejection,
+  } = access;
+  const checkedRead = () =>
+    assert.rejects(() => readDeckAccess(userId), rejection);
+  for (const response of invalidResponses) {
+    await assertRpc(request, response, checkedRead);
+  }
+  await assertRpc(request, rejectedResponse, checkedRead, rejectedStatus);
+});
+
+Deno.test("адаптер старта различает подтверждённый повторный вход и подавленное действие", async () => {
+  const { request, outcomes, invalidResponses, rejection } = start;
+  const register = () => registerStart(userId, deckId, updateId);
+  for (const { response, result } of outcomes) {
+    assert.equal(await assertRpc(request, response, register), result);
+  }
+  for (const response of invalidResponses) {
+    await assertRpc(
+      request,
+      response,
+      () => assert.rejects(register, rejection),
+    );
+  }
+});
 
 Deno.test("адаптер читает наличие активной карты и весь вектор остатков одним запросом", async () => {
   const { request, response, state } = menu;
@@ -143,13 +191,13 @@ Deno.test("адаптер отклоняет противоречивый ста
 
 Deno.test("адаптер перезапускает указанную категорию и различает восстановление и пропуск", async () => {
   const { category, request, outcomes } = restart;
-  for (const response of outcomes) {
+  for (const { response, result } of outcomes) {
     const actual = await assertRpc(
       request,
       response,
       () => restartCategory(userId, deckId, updateId, category),
     );
-    assert.equal(actual, response);
+    assert.equal(actual, result);
   }
 });
 
@@ -168,41 +216,28 @@ Deno.test("адаптер отклоняет невалидное число в�
   }
 });
 
-const versionChecks = [
-  { ...resetVersion, read: readResetVersion },
-  { ...resetEpoch, read: readCardResetEpoch },
-];
-
-for (
-  const { title, read, request, outcomes, invalidVersion, rejection }
-    of versionChecks
-) {
-  Deno.test(title, async () => {
-    for (const response of outcomes) {
-      const result = await assertRpc(
-        request,
-        response,
-        () => read(userId, deckId),
-      );
-      assert.equal(result, response);
-    }
-    await assertRpc(
-      request,
-      invalidVersion,
-      () => assert.rejects(() => read(userId, deckId), rejection),
-    );
-  });
-}
+Deno.test("адаптер отличает версию запроса сброса от пустой и невалидной", async () => {
+  const { request, outcomes, invalidVersion, rejection } = resetVersion;
+  const read = () => readResetVersion(userId, deckId);
+  for (const response of outcomes) {
+    assert.equal(await assertRpc(request, response, read), response);
+  }
+  await assertRpc(
+    request,
+    invalidVersion,
+    () => assert.rejects(read, rejection),
+  );
+});
 
 Deno.test("адаптер передаёт версию или явный null, читает вектор сброса и различает устаревший запрос", async () => {
   const { outcomes, invalid, rejection } = reset;
-  for (const { entryVersion, request, response } of outcomes) {
-    const result = await assertRpc(
+  for (const { entryVersion, request, response, result } of outcomes) {
+    const actual = await assertRpc(
       request,
       response,
       () => resetCardProgress(userId, deckId, updateId, entryVersion),
     );
-    assert.deepEqual(result, response);
+    assert.deepEqual(actual, result);
   }
   const { entryVersion, request, response } = invalid;
   await assertRpc(
@@ -216,11 +251,24 @@ Deno.test("адаптер передаёт версию или явный null, 
   );
 });
 
-Deno.test("адаптер принимает только логический ответ о доступности доставки", async () => {
-  const { request, outcomes, invalid, rejection } = delivery;
-  const check = () => canDeliverCardUpdate(userId, deckId, updateId);
-  for (const response of outcomes) {
+Deno.test("адаптер отправляет явные null и различает итог доставки по событию или эпохе", async () => {
+  const { cases } = delivery;
+  for (const { request, response, updateId, resetVersion } of cases) {
+    const check = () =>
+      canDeliverDeckResponse(userId, deckId, updateId, resetVersion);
     assert.equal(await assertRpc(request, response, check), response);
   }
-  await assertRpc(request, invalid, () => assert.rejects(check, rejection));
+});
+
+Deno.test("адаптер отклоняет невалидный ответ и ошибку проверки доставки", async () => {
+  const { cases, invalid, rejectedResponse, rejectedStatus, rejection } =
+    delivery;
+  const [{ request, updateId, resetVersion }] = cases;
+  const rejectedCheck = () =>
+    assert.rejects(
+      () => canDeliverDeckResponse(userId, deckId, updateId, resetVersion),
+      rejection,
+    );
+  await assertRpc(request, invalid, rejectedCheck);
+  await assertRpc(request, rejectedResponse, rejectedCheck, rejectedStatus);
 });

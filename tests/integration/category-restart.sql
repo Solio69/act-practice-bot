@@ -147,31 +147,26 @@ $$;
 
 do $$
 declare
-  service_user constant name := 'service_role';
-  public_functions constant regprocedure[] := array[
+  private_functions constant regprocedure[] := array[
     'public.act_draw_card_with_status(bigint,text,bigint,text)'::regprocedure,
-    'public.act_restart_category(bigint,text,bigint,text)'::regprocedure
+    'public.act_restart_category(bigint,text,bigint,text)'::regprocedure,
+    'public.act_can_restart_card_category(bigint,text,text)'::regprocedure
   ];
-  eligibility_check constant regprocedure := 'public.act_can_restart_card_category(bigint,text,text)';
   restart_receipts constant regclass := 'public.act_card_category_restart_receipts';
-  nonserver_users constant name[] := array['anon', 'authenticated']::name[];
+  nonowner_roles constant name[] := array['anon', 'authenticated', 'service_role']::name[];
 begin
   if exists (
     select 1
-    from unnest(nonserver_users) as users(role_name)
-    cross join unnest(public_functions) as endpoints(function_name)
+    from unnest(nonowner_roles) as users(role_name)
+    cross join unnest(private_functions) as endpoints(function_name)
     where has_function_privilege(role_name, function_name, 'execute')
-  ) or exists (
-    select 1 from unnest(public_functions) as endpoints(function_name)
-    where not has_function_privilege(service_user, function_name, 'execute')
   ) then
-    raise exception 'Only the server role may call the new RPCs';
+    raise exception 'Raw draw and restart functions must remain internal to the guarded route';
   end if;
 
   if exists (
-    select 1 from unnest(array_append(nonserver_users, service_user)) as users(role_name)
-    where has_function_privilege(role_name, eligibility_check, 'execute')
-      or has_table_privilege(role_name, restart_receipts, 'select, insert, update, delete, truncate')
+    select 1 from unnest(nonowner_roles) as users(role_name)
+    where has_table_privilege(role_name, restart_receipts, 'select, insert, update, delete, truncate')
   ) or not (select relrowsecurity from pg_catalog.pg_class where oid = restart_receipts) then
     raise exception 'The eligibility check and restart receipts must stay private';
   end if;

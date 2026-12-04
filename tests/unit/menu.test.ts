@@ -1,11 +1,16 @@
 import { deepStrictEqual, ok, strictEqual } from "node:assert";
 import { MENU_DRAW_ACTIONS } from "../../src/services/menu.constants.ts";
-import { renderMenu, resolveDeck } from "../../src/services/menu.ts";
+import {
+  renderMenu,
+  renderResetPrompt,
+  resolveDeck,
+} from "../../src/services/menu.ts";
 import {
   deckCases,
   drawCallbacks,
   menuCases,
   menuScenarioCases,
+  resetPromptCases,
   telegramLimits,
 } from "../fixtures/menu.ts";
 
@@ -13,9 +18,9 @@ const { minTextLength, maxTextLength, minCallbackBytes, maxCallbackBytes } =
   telegramLimits;
 const encoder = new TextEncoder();
 
-Deno.test("оригинальная колода доступна только настроенной владелице", () => {
-  for (const { telegramUserId, ownerId, expected } of deckCases) {
-    strictEqual(resolveDeck(telegramUserId, ownerId), expected);
+Deno.test("колода определяется значением доступа", () => {
+  for (const { useOriginalDeck, expected } of deckCases) {
+    strictEqual(resolveDeck(useOriginalDeck), expected);
   }
 });
 
@@ -34,9 +39,12 @@ Deno.test("набор действий выдачи содержит тольк�
   deepStrictEqual(new Set(MENU_DRAW_ACTIONS.keys()), new Set(drawCallbacks)));
 
 Deno.test("тексты и данные кнопок помещаются в лимиты Telegram", () => {
-  const menus = menuCases.map(({ deckId, screen }) =>
-    renderMenu(deckId, screen)
-  );
+  const menus = [
+    ...menuCases.map(({ deckId, screen }) => renderMenu(deckId, screen)),
+    ...resetPromptCases.map(({ deckId, version }) =>
+      renderResetPrompt(deckId, version)
+    ),
+  ];
   for (const { text: { length } } of menus) {
     const isTextLengthValid = length >= minTextLength &&
       length <= maxTextLength;

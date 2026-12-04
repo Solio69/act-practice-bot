@@ -229,6 +229,7 @@ do $$
 declare
   client_roles constant name[] := array['anon', 'authenticated']::name[];
   server_role constant name := 'service_role';
+  raw_draw_rpc constant regprocedure := 'public.act_draw_card(bigint,text,bigint,text)';
   blocked_role name;
   private_table regclass;
   private_rpc regprocedure;
@@ -250,8 +251,14 @@ begin
     end if;
   end loop;
 
+  if exists (
+    select 1 from unnest(array_append(client_roles, server_role)) as roles(role_name)
+    where has_function_privilege(role_name, raw_draw_rpc, 'execute')
+  ) then
+    raise exception 'The original draw function must stay internal to the guarded route';
+  end if;
+
   foreach private_rpc in array array[
-    'public.act_draw_card(bigint,text,bigint,text)'::regprocedure,
     'public.act_read_card_remaining(bigint,text)'::regprocedure,
     'public.act_read_card_menu_state(bigint,text)'::regprocedure,
     'public.act_read_active_card(bigint,text)'::regprocedure

@@ -2,15 +2,12 @@ import type { MenuMessage } from "../../src/services/menu.ts";
 
 type InlineKeyboard = MenuMessage["replyMarkup"]["inline_keyboard"];
 
-const ownerId = 111222333;
-const otherUserId = 444555666;
 export const originalDeckId = "original";
 export const testDeckId = "test";
 
 export const deckCases = [
-  { telegramUserId: ownerId, ownerId, expected: originalDeckId },
-  { telegramUserId: otherUserId, ownerId, expected: testDeckId },
-  { telegramUserId: ownerId, ownerId: undefined, expected: testDeckId },
+  { useOriginalDeck: true, expected: originalDeckId },
+  { useOriginalDeck: false, expected: testDeckId },
 ] as const;
 
 const intro = "intro";
@@ -148,7 +145,10 @@ const resetConfirm = "menu:reset:confirm";
 export const resetCallbacks = {
   cancel: resetCancel,
   confirm: resetConfirm,
-  versionedConfirm: `${resetConfirm}:${resetVersion}`,
+  legacyWithVersion: `${resetConfirm}:${resetVersion}`,
+  withoutEntry: `${resetConfirm}:${testDeckId}`,
+  versionedConfirm: `${resetConfirm}:${testDeckId}:${resetVersion}`,
+  originalVersionedConfirm: `${resetConfirm}:${originalDeckId}:${resetVersion}`,
 };
 const resetPromptText =
   "Сбросить прогресс?\nВся колода снова будет доступна. Бот сбросит активную карту и очистит избранное.";
@@ -175,7 +175,7 @@ export const resetReplies = {
     replyMarkup: {
       inline_keyboard: [[
         resetCancelButton,
-        { text: resetConfirmLabel, callback_data: resetConfirm },
+        { text: resetConfirmLabel, callback_data: resetCallbacks.withoutEntry },
       ]],
     },
   },
@@ -186,6 +186,15 @@ export const resetReplies = {
     text: `${resetDone}\n\n${onboarding}`,
   },
 };
+
+export const resetPromptCases = ([testDeckId, originalDeckId] as const).flatMap(
+  (
+    deckId,
+  ) => [
+    { deckId, version: null },
+    { deckId, version: resetVersion },
+  ],
+);
 
 const introCases = [
   {

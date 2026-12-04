@@ -26,9 +26,6 @@ const groupChatType = "group";
 const callbackId = "menu-test";
 const chatId = 123;
 const ownerId = 456;
-const emptyOwnerId = "";
-const invalidOwnerId = "4.56e2";
-const unsafeOwnerId = "9007199254740992";
 const groupId = -10;
 const differentLengthSecret = "wrong-secret";
 const sameLengthSecret = "test-webhook-masked";
@@ -69,6 +66,26 @@ export const ownerStart = {
     from: { id: ownerId },
   },
 };
+const secondReaderId = 789;
+const secondReaderUpdateId = 56;
+const secondReaderStart = {
+  update_id: secondReaderUpdateId,
+  message: {
+    text: startCommand,
+    chat: { id: secondReaderId, type: privateChatType },
+    from: { id: secondReaderId },
+  },
+};
+export const multipleOriginalReaders = {
+  originalDeckUsers: [ownerId, secondReaderId],
+  starts: [ownerStart, secondReaderStart, start],
+  reads: [ownerId, secondReaderId, chatId],
+  messages: [
+    { chatId: ownerId, ...menuReplies.originalOnboarding },
+    { chatId: secondReaderId, ...menuReplies.originalOnboarding },
+    { chatId, ...menuReplies.testOnboarding },
+  ],
+};
 const callback = { id: callbackId, message: { chat }, from };
 export const callbackUpdates = {
   back: { update_id: 7, callback_query: { ...callback, data: back } },
@@ -95,7 +112,14 @@ const resetMessage = {
 const resetCallback = { ...callback, message: resetMessage };
 const invalidVersion = "invalid-version";
 const { chat: ownerChat, from: ownerSender } = ownerStart.message;
-const { cancel, confirm, versionedConfirm } = resetCallbacks;
+const {
+  cancel,
+  confirm,
+  legacyWithVersion,
+  withoutEntry,
+  versionedConfirm,
+  originalVersionedConfirm,
+} = resetCallbacks;
 export const resetUpdates = {
   requested: {
     update_id: resetUpdateIds.requested,
@@ -111,7 +135,7 @@ export const resetUpdates = {
       ...resetCallback,
       from: ownerSender,
       message: { ...resetMessage, chat: ownerChat },
-      data: versionedConfirm,
+      data: originalVersionedConfirm,
     },
   },
   confirmedByTestUser: {
@@ -120,8 +144,12 @@ export const resetUpdates = {
   },
   confirmedWithoutEntry: {
     update_id: resetUpdateIds.confirmedWithoutEntry,
-    callback_query: { ...resetCallback, data: confirm },
+    callback_query: { ...resetCallback, data: withoutEntry },
   },
+  legacyConfirmations: [confirm, legacyWithVersion].map((data, index) => ({
+    update_id: resetUpdateIds.confirmedWithoutEntry + index,
+    callback_query: { ...resetCallback, data },
+  })),
   rejected: [
     {
       update_id: resetUpdateIds.wrongChat,
@@ -200,7 +228,7 @@ export const resetEpochPrompt = {
       resetReplies.prompt.replyMarkup.inline_keyboard[0][0],
       {
         ...resetReplies.prompt.replyMarkup.inline_keyboard[0][1],
-        callback_data: `${confirm}:${resetEpoch}`,
+        callback_data: `${withoutEntry}:${resetEpoch}`,
       },
     ]],
   },
@@ -231,12 +259,7 @@ export const wrongSecrets = [differentLengthSecret, sameLengthSecret];
 export const databaseUnavailable = { isDatabaseReady: false };
 export const sendUnavailable = { isSendAvailable: false };
 export const callbackUnavailable = { isCallbackAvailable: false };
-export const originalDeckConfigured = { ownerId };
-export const ownerIdSettings = {
-  raw: `${ownerId}`,
-  parsed: ownerId,
-  invalid: [undefined, emptyOwnerId, invalidOwnerId, unsafeOwnerId],
-};
+export const originalDeckConfigured = { originalDeckUsers: [ownerId] };
 export const requests = {
   wrongMethod: { url: webhookUrl, init: { method: GET } },
   missingSecret: {
@@ -661,6 +684,58 @@ export const freshTestIntro = { chatId, ...testOnboarding };
 export const resetProgressFailures = {
   mutation: { isResetAvailable: false },
   delivery: { isDeliveryCheckAvailable: false },
+};
+
+const originalDrawCase = drawCases[drawButtons.length];
+const {
+  update: originalDrawUpdate,
+  card: originalDrawCard,
+  draw: { userId: originalReaderId },
+} = originalDrawCase;
+const freshAccessUpdateId = 92;
+const freshAccessDraw = {
+  ...originalDrawUpdate,
+  update_id: freshAccessUpdateId,
+};
+const { card: testCard, photo: testPhoto } = drawCases[0];
+const resetFromOtherDeckAction = `${confirm}:${originalDeckId}`;
+const resetForOtherDeck = {
+  ...resetUpdates.confirmedWithoutEntry,
+  callback_query: {
+    ...resetCallback,
+    data: resetFromOtherDeckAction,
+  },
+};
+export const deckAccessCases = {
+  readFailure: { isDeckAccessAvailable: false },
+  suppressedStart: { isStartSuppressed: true },
+  switchedReset: resetForOtherDeck,
+  revokedPhoto: {
+    update: originalDrawUpdate,
+    userId: originalReaderId,
+    config: { ...originalDeckConfigured, issuedCard: originalDrawCard },
+  },
+  pendingPaths: [originalDrawCard.storage_path],
+  newClick: {
+    update: freshAccessDraw,
+    config: {
+      ...originalDeckConfigured,
+      issuedCard: originalDrawCard,
+      subsequentCard: testCard,
+    },
+    expectedDraws: [
+      originalDrawCase.draw,
+      {
+        ...originalDrawCase.draw,
+        updateId: freshAccessUpdateId,
+        deckId: testDeckId,
+      },
+    ],
+    expectedPhotos: [originalDrawCase.photo, {
+      ...testPhoto,
+      chatId: originalReaderId,
+    }],
+  },
 };
 
 export function post(update: unknown, token = testWebhookSecret) {

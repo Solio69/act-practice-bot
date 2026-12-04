@@ -23,6 +23,7 @@ export const PROJECT_DIR = fileURLToPath(
 );
 export const ENV_FILE = resolve(PROJECT_DIR, ENV_FILENAME);
 export const DEV_BOT_USERNAME = "act_practice_dev_bot";
+export const LEGACY_TELEGRAM_OWNER_ID_ENV = "TELEGRAM_OWNER_ID";
 export const CLOUDFLARED_COMMAND = "cloudflared";
 export const CLOUDFLARED_BIN_ENV = "CLOUDFLARED_BIN";
 export const PROXY_HOST = "127.0.0.1";

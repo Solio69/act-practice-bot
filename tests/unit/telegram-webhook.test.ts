@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 
 import type { CardPhoto, MenuMessage } from "../../src/services/menu.ts";
-import { parseTelegramOwnerId } from "../../src/telegram/updates.ts";
 import { createWebhookHandler } from "../../src/telegram/webhook.ts";
 import type {
   CardCategory,
@@ -9,7 +8,12 @@ import type {
   IssuedCard,
 } from "../../src/types/card-catalog.ts";
 import type { DeckId } from "../../src/types/deck.ts";
-import { menuReplies, resetReplies, resetVersion } from "../fixtures/menu.ts";
+import {
+  menuReplies,
+  originalDeckId,
+  resetReplies,
+  resetVersion,
+} from "../fixtures/menu.ts";
 import {
   acknowledged,
   activeCardCases,
@@ -25,6 +29,7 @@ import {
   databaseError,
   databaseOnly,
   databaseUnavailable,
+  deckAccessCases,
   dependencyCalls,
   drawCases,
   emptyUpdate,
@@ -38,12 +43,12 @@ import {
   initialRemaining,
   issuanceFailures,
   issuedCardImages,
+  multipleOriginalReaders,
   noCalls,
   noStartEntry,
   originalDeckConfigured,
   otherUnversionedConfirmation,
   otherUpdates,
-  ownerIdSettings,
   ownerRegistration,
   ownerResetAttempt,
   ownerStart,
@@ -96,6 +101,7 @@ const {
   confirmedByOwner: ownerResetConfirm,
   confirmedByTestUser: testResetConfirm,
   confirmedWithoutEntry: resetConfirmWithoutEntry,
+  legacyConfirmations,
   rejected: rejectedResetUpdates,
 } = resetUpdates;
 const { prompt: resetPrompt, noEntryPrompt } = resetReplies;
@@ -128,6 +134,8 @@ const readPhotoBytes = async ({ photo }: CardPhoto) =>
 function setup(
   {
     isDatabaseReady = true,
+    isDeckAccessAvailable = true,
+    isStartSuppressed = false,
     isSendAvailable = true,
     isFirstSendAvailable = true,
     isCallbackAvailable = true,
@@ -140,7 +148,7 @@ function setup(
     isDeliveryCheckAvailable = true,
     isFirstImageAvailable = true,
     isFirstPhotoAvailable = true,
-    ownerId,
+    originalDeckUsers = [],
     startVersion = resetVersion,
     remaining,
     issuedCard = sampleDraw.card,
@@ -149,8 +157,11 @@ function setup(
     exhaustedCategory = null,
     restoredCount = null,
     beforeImageRead,
+    beforeDeliveryRead,
   }: {
     isDatabaseReady?: boolean;
+    isDeckAccessAvailable?: boolean;
+    isStartSuppressed?: boolean;
     isSendAvailable?: boolean;
     isFirstSendAvailable?: boolean;
     isCallbackAvailable?: boolean;
@@ -163,7 +174,7 @@ function setup(
     isDeliveryCheckAvailable?: boolean;
     isFirstImageAvailable?: boolean;
     isFirstPhotoAvailable?: boolean;
-    ownerId?: number;
+    originalDeckUsers?: readonly number[];
     startVersion?: string | null;
     remaining?: CardRemaining;
     issuedCard?: IssuedCard | null;
@@ -172,9 +183,12 @@ function setup(
     exhaustedCategory?: CardCategory | null;
     restoredCount?: number | null;
     beforeImageRead?: () => Promise<void>;
+    beforeDeliveryRead?: () => Promise<void>;
   } = {},
 ) {
   const calls: string[] = [];
+  const accessReads: number[] = [];
+  const originalReaders = new Set(originalDeckUsers);
   const registrations: (MenuEntry & { updateId: number })[] = [];
   const messages: (MenuMessage & { chatId: number })[] = [];
   const edits: (MenuMessage & { chatId: number; messageId: number })[] = [];
@@ -270,16 +284,28 @@ function setup(
     return Promise.resolve(currentStartVersion ?? currentResetEpoch);
   };
   const resetDependencies = {
+    readDeckAccess: (userId: number) => {
+      accessReads.push(userId);
+      return isDeckAccessAvailable
+        ? Promise.resolve(originalReaders.has(userId))
+        : Promise.reject(new Error(databaseError));
+    },
     readResetVersion,
-    readCardResetEpoch: () => Promise.resolve(currentResetEpoch),
-    canDeliverCardUpdate: (
-      _userId: number,
-      _deckId: DeckId,
-      updateId: number,
-    ) =>
-      isDeliveryCheckAvailable
-        ? Promise.resolve(!suppressedUpdates.has(updateId))
-        : Promise.reject(new Error(databaseError)),
+    canDeliverDeckResponse: async (
+      userId: number,
+      deckId: DeckId,
+      updateId: number | null,
+      resetVersion: string | null,
+    ) => {
+      await beforeDeliveryRead?.();
+      if (!isDeliveryCheckAvailable) throw new Error(databaseError);
+      const hasDeckAccess = originalReaders.has(userId) ===
+        (deckId === originalDeckId);
+      const isCurrent = updateId === null
+        ? resetVersion === currentResetEpoch
+        : !suppressedUpdates.has(updateId);
+      return hasDeckAccess && isCurrent;
+    },
     resetCardProgress: (
       userId: number,
       deckId: DeckId,
@@ -317,12 +343,12 @@ function setup(
   };
   const handle = createWebhookHandler({
     secret: testWebhookSecret,
-    ownerId,
     ...resetDependencies,
     ...issuanceDependencies,
     registerStart: (userId, deckId, updateId) => {
       calls.push(database);
       if (!isDatabaseReady) return Promise.reject(new Error(databaseError));
+      if (isStartSuppressed) return Promise.resolve(null);
       registrations.push({ userId, deckId, updateId });
       if (currentResetEpoch !== null && currentStartVersion === null) {
         currentStartVersion = replacedStartEntry.startVersion;
@@ -349,6 +375,8 @@ function setup(
   });
   return {
     handle,
+    accessReads,
+    revokeOriginalAccess: (userId: number) => originalReaders.delete(userId),
     calls,
     registrations,
     messages,
@@ -421,20 +449,102 @@ Deno.test("первый, повторный и доставленный зано
   ]);
 });
 
+Deno.test("настройка доступа открывает оригинал двум аккаунтам, а третий получает тестовую колоду", async () => {
+  const { originalDeckUsers, starts, reads, messages: expectedMessages } =
+    multipleOriginalReaders;
+  const { handle, accessReads, messages } = setup({ originalDeckUsers });
+  for (const update of starts) {
+    assert.equal((await handle(post(update))).status, ok);
+  }
+  assert.deepEqual(accessReads, reads);
+  assert.deepEqual(messages, expectedMessages);
+});
+
+Deno.test("ошибка чтения доступа возвращает 503 до действий с прогрессом", async () => {
+  const { readFailure } = deckAccessCases;
+  const {
+    handle,
+    registrations,
+    draws,
+    categoryRestarts,
+    progressResets,
+    messages,
+    photos,
+  } = setup(readFailure);
+  const [{ restart }] = categoryRestartCases;
+  for (
+    const update of [start, help, sampleDraw.update, restart, testResetConfirm]
+  ) {
+    assert.equal((await handle(post(update))).status, serviceUnavailable);
+  }
+  assert.deepEqual(registrations, []);
+  assert.deepEqual(draws, []);
+  assert.deepEqual(categoryRestarts, []);
+  assert.deepEqual(progressResets, []);
+  assert.deepEqual(messages, []);
+  assert.deepEqual(photos, []);
+});
+
+Deno.test("подавленный старт пропускает чтение остатков и ответ меню", async () => {
+  const { suppressedStart } = deckAccessCases;
+  const { handle, remainingReads, messages } = setup(suppressedStart);
+  assert.equal((await handle(post(start))).status, ok);
+  assert.deepEqual(remainingReads, []);
+  assert.deepEqual(messages, []);
+});
+
+Deno.test("подтверждение сброса другой колоды до первого входа устаревает", async () => {
+  const { switchedReset } = deckAccessCases;
+  const { handle, callbackAnswers, edits, progressResets } = setup(
+    noStartEntry,
+  );
+  assert.equal((await handle(post(switchedReset))).status, ok);
+  assert.deepEqual(callbackAnswers, [staleResetAcknowledged]);
+  assert.deepEqual(edits, []);
+  assert.deepEqual(progressResets, []);
+});
+
+Deno.test("отзыв оригинальной колоды во время загрузки подавляет прежний PNG", async () => {
+  const { revokedPhoto, pendingPaths } = deckAccessCases;
+  const { config, update, userId } = revokedPhoto;
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const { handle, accessReads, imageReads, photos, revokeOriginalAccess } =
+    setup({
+      ...config,
+      beforeImageRead: () => {
+        started.resolve();
+        return release.promise;
+      },
+    });
+  const pending = handle(post(update));
+  await started.promise;
+  revokeOriginalAccess(userId);
+  release.resolve();
+  assert.equal((await pending).status, ok);
+  assert.deepEqual(accessReads, [userId]);
+  assert.deepEqual(imageReads, pendingPaths);
+  assert.deepEqual(photos, []);
+});
+
+Deno.test("новый клик старой кнопки после смены доступа открывает тестовую карту", async () => {
+  const { revokedPhoto, newClick } = deckAccessCases;
+  const { userId, update: oldClick } = revokedPhoto;
+  const { config, update, expectedDraws, expectedPhotos } = newClick;
+  const { handle, revokeOriginalAccess, draws, photos } = setup(config);
+  assert.equal((await handle(post(oldClick))).status, ok);
+  revokeOriginalAccess(userId);
+  assert.equal((await handle(post(update))).status, ok);
+  assert.deepEqual(draws, expectedDraws);
+  assert.deepEqual(photos, expectedPhotos);
+});
+
 Deno.test("личный чат владельца получает оригинальную колоду", async () => {
   const { handle, registrations, messages } = setup(originalDeckConfigured);
   assert.equal((await handle(post(ownerStart))).status, ok);
   assert.deepEqual(registrations, [ownerRegistration]);
   const { userId } = ownerRegistration;
   assert.deepEqual(messages, [{ chatId: userId, ...originalOnboarding }]);
-});
-
-Deno.test("оригинальная колода требует числовой ID в настройке владельца", () => {
-  const { raw, parsed, invalid } = ownerIdSettings;
-  assert.equal(parseTelegramOwnerId(raw), parsed);
-  for (const value of invalid) {
-    assert.equal(parseTelegramOwnerId(value), undefined);
-  }
 });
 
 Deno.test("/help из приветствия и меню открывает одну справку без регистрации первого входа", async () => {
@@ -515,6 +625,21 @@ Deno.test("устаревшее подтверждение без версии �
   assert.deepEqual(callbackAnswers, [staleResetAcknowledged]);
 });
 
+Deno.test("старый запрос без обозначения колоды всегда устаревает", async () => {
+  const { handle, edits, progressResets, callbackAnswers } = setup(
+    noStartEntry,
+  );
+  for (const update of legacyConfirmations) {
+    assert.equal((await handle(post(update))).status, ok);
+  }
+  assert.deepEqual(progressResets, []);
+  assert.deepEqual(edits, []);
+  assert.deepEqual(
+    callbackAnswers,
+    legacyConfirmations.map(() => staleResetAcknowledged),
+  );
+});
+
 Deno.test("подтверждение после ошибки Telegram повторяет обновление исходного сообщения", async () => {
   const { handle, edits, progressResets, startVersionReads, callbackAnswers } =
     setup({ ...originalDeckConfigured, ...firstEditUnavailable });
@@ -589,6 +714,28 @@ Deno.test("активное фото, прочитанное до сброса, 
   assert.equal(resetResponse.status, ok);
   assert.equal((await pendingPhoto).status, ok);
   assert.deepEqual(photos, []);
+});
+
+Deno.test("сброс при финальной проверке блокирует прежние фото", async () => {
+  const [{ config, draw, active, confirm, confirmed }] = resetProgressCases;
+  for (const update of [draw, active]) {
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const { handle, edits, photos } = setup({
+      ...config,
+      beforeDeliveryRead: () => {
+        started.resolve();
+        return release.promise;
+      },
+    });
+    const pendingPhoto = handle(post(update));
+    await started.promise;
+    const resetResponse = await handle(post(confirm)).finally(release.resolve);
+    assert.equal(resetResponse.status, ok);
+    assert.equal((await pendingPhoto).status, ok);
+    assert.deepEqual(edits, [confirmed]);
+    assert.deepEqual(photos, []);
+  }
 });
 
 Deno.test("новый запрос сброса без /start получает новую версию, старая кнопка показывает уведомление", async () => {

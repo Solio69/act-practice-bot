@@ -4,11 +4,10 @@ import { createCardIssuanceState } from "../../../src/lib/supabase/queries/card-
 import { createTelegramBotApi } from "../../../src/telegram/api.ts";
 import { TELEGRAM_COPY } from "../../../src/telegram/constants.ts";
 import { TELEGRAM_ENV } from "../../../src/telegram/protocol.ts";
-import { parseTelegramOwnerId } from "../../../src/telegram/updates.ts";
 import { createWebhookHandler } from "../../../src/telegram/webhook.ts";
 
 const { URL, SERVICE_ROLE_KEY } = SUPABASE_ENV;
-const { BOT_TOKEN, OWNER_ID, WEBHOOK_SECRET } = TELEGRAM_ENV;
+const { BOT_TOKEN, WEBHOOK_SECRET } = TELEGRAM_ENV;
 const { missingEnvironmentVariable } = TELEGRAM_COPY;
 
 function requiredEnv(name: string): string {
@@ -19,7 +18,7 @@ function requiredEnv(name: string): string {
 
 const supabaseUrl = requiredEnv(URL);
 const supabaseKey = requiredEnv(SERVICE_ROLE_KEY);
-const { registerStart } = createMenuState(
+const { registerStart, readDeckAccess } = createMenuState(
   supabaseUrl,
   supabaseKey,
 );
@@ -28,8 +27,7 @@ const {
   readActiveCard,
   readResetVersion,
   resetCardProgress,
-  readCardResetEpoch,
-  canDeliverCardUpdate,
+  canDeliverDeckResponse,
   drawCard,
   restartCategory,
   readCardImage,
@@ -42,14 +40,13 @@ const { sendMessage, editMessage, answerCallback, sendCardPhoto } =
 
 Deno.serve(createWebhookHandler({
   secret: requiredEnv(WEBHOOK_SECRET),
-  ownerId: parseTelegramOwnerId(Deno.env.get(OWNER_ID)),
+  readDeckAccess,
   registerStart,
   readResetVersion,
   resetCardProgress,
   readMenuState,
   readActiveCard,
-  readCardResetEpoch,
-  canDeliverCardUpdate,
+  canDeliverDeckResponse,
   drawCard,
   restartCategory,
   readCardImage,

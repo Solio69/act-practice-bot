@@ -9,20 +9,22 @@ import {
   type IssuedCard,
 } from "../../../types/card-catalog.ts";
 import type { DeckId } from "../../../types/deck.ts";
-import { isRecord, isSafeInteger, isString } from "../../validation.ts";
 import {
-  CAN_DELIVER_CARD_UPDATE_RPC,
+  isBoolean,
+  isRecord,
+  isSafeInteger,
+  isString,
+} from "../../validation.ts";
+import { DECK_ACTION, SUPABASE_RPC_TIMEOUT_MS } from "../constants.ts";
+import { applyDeckAction } from "../deck-access.ts";
+import {
+  CAN_DELIVER_DECK_RESPONSE_RPC,
   CARD_ISSUANCE_COPY,
-  CARD_ISSUANCE_RPC_TIMEOUT_MS,
   CATALOG_CARD_ID_PATTERN,
   CATALOG_CARD_IMAGE_PATTERN,
-  DRAW_CARD_WITH_STATUS_RPC,
   READ_ACTIVE_CARD_RPC,
   READ_CARD_MENU_STATE_RPC,
-  READ_CARD_RESET_EPOCH_RPC,
   READ_CARD_RESET_VERSION_RPC,
-  RESET_CARD_PROGRESS_RPC,
-  RESTART_CATEGORY_RPC,
 } from "./card-issuance.constants.ts";
 import { createCardCatalogClient, createCardImageReader } from "./catalog.ts";
 
@@ -32,10 +34,10 @@ const {
   menuStateFailed,
   activeCardFailed,
   resetVersionFailed,
-  resetEpochFailed,
   resetProgressFailed,
   deliveryCheckFailed,
 } = CARD_ISSUANCE_COPY;
+const { DRAW, RESTART, RESET } = DECK_ACTION;
 const categories: ReadonlySet<string> = new Set(Object.values(CARD_CATEGORY));
 
 const isCardCount = (value: unknown): value is number =>
@@ -87,44 +89,13 @@ const cardScopeParameters = (userId: number, deckId: DeckId) => ({
   p_deck_id: deckId,
 });
 
-const cardEventParameters = (
-  userId: number,
-  deckId: DeckId,
-  updateId: number,
-) => ({
-  ...cardScopeParameters(userId, deckId),
-  p_update_id: updateId,
-});
-
-const cardActionParameters = (
-  userId: number,
-  deckId: DeckId,
-  updateId: number,
-  category: CardCategory | null,
-) => ({
-  ...cardEventParameters(userId, deckId, updateId),
-  p_category: category,
-});
-
 export function createCardIssuanceState(apiUrl: string, key: string) {
   const client = createCardCatalogClient(apiUrl, key);
   const { storage } = client;
   const callCardRpc = (name: string, parameters: Record<string, unknown>) =>
     client.rpc(name, parameters).abortSignal(
-      AbortSignal.timeout(CARD_ISSUANCE_RPC_TIMEOUT_MS),
+      AbortSignal.timeout(SUPABASE_RPC_TIMEOUT_MS),
     );
-
-  async function readVersion(
-    name: string,
-    userId: number,
-    deckId: DeckId,
-    errorMessage: string,
-  ) {
-    const parameters = cardScopeParameters(userId, deckId);
-    const { data, error } = await callCardRpc(name, parameters);
-    if (error !== null) throw new Error(errorMessage);
-    return readNullableResetVersion(data, errorMessage);
-  }
 
   return {
     async readMenuState(
@@ -165,44 +136,46 @@ export function createCardIssuanceState(apiUrl: string, key: string) {
         ),
       };
     },
-    readResetVersion: (userId: number, deckId: DeckId) =>
-      readVersion(
+    async readResetVersion(userId: number, deckId: DeckId) {
+      const parameters = cardScopeParameters(userId, deckId);
+      const { data, error } = await callCardRpc(
         READ_CARD_RESET_VERSION_RPC,
-        userId,
-        deckId,
-        resetVersionFailed,
-      ),
-    readCardResetEpoch: (userId: number, deckId: DeckId) =>
-      readVersion(READ_CARD_RESET_EPOCH_RPC, userId, deckId, resetEpochFailed),
+        parameters,
+      );
+      if (error !== null) throw new Error(resetVersionFailed);
+      return readNullableResetVersion(data, resetVersionFailed);
+    },
     async resetCardProgress(
       userId: number,
       deckId: DeckId,
       updateId: number,
       entryVersion: string | null,
     ): Promise<CardRemaining | null> {
-      const parameters = {
-        ...cardEventParameters(userId, deckId, updateId),
-        p_entry_version: entryVersion,
-      };
-      const { data, error } = await callCardRpc(
-        RESET_CARD_PROGRESS_RPC,
-        parameters,
+      const outcome = await applyDeckAction(
+        client,
+        { userId, deckId, updateId, entryVersion, action: RESET },
+        resetProgressFailed,
       );
-      if (error !== null) throw new Error(resetProgressFailed);
-      if (data === null) return null;
-      return readCardRemaining(data, resetProgressFailed);
+      const result = outcome?.result ?? null;
+      if (result === null) return null;
+      return readCardRemaining(result, resetProgressFailed);
     },
-    async canDeliverCardUpdate(
+    async canDeliverDeckResponse(
       userId: number,
       deckId: DeckId,
-      updateId: number,
+      updateId: number | null,
+      resetVersion: string | null,
     ): Promise<boolean> {
-      const parameters = cardEventParameters(userId, deckId, updateId);
+      const parameters = {
+        ...cardScopeParameters(userId, deckId),
+        p_update_id: updateId,
+        p_reset_version: resetVersion,
+      };
       const { data, error } = await callCardRpc(
-        CAN_DELIVER_CARD_UPDATE_RPC,
+        CAN_DELIVER_DECK_RESPONSE_RPC,
         parameters,
       );
-      const isValidDeliveryCheck = error === null && typeof data === "boolean";
+      const isValidDeliveryCheck = error === null && isBoolean(data);
       if (!isValidDeliveryCheck) throw new Error(deliveryCheckFailed);
       return data;
     },
@@ -212,18 +185,15 @@ export function createCardIssuanceState(apiUrl: string, key: string) {
       updateId: number,
       category: CardCategory | null,
     ): Promise<CardDrawResult> {
-      const parameters = cardActionParameters(
-        userId,
-        deckId,
-        updateId,
-        category,
+      const outcome = await applyDeckAction(
+        client,
+        { userId, deckId, updateId, category, action: DRAW },
+        drawFailed,
       );
-      const { data, error } = await callCardRpc(
-        DRAW_CARD_WITH_STATUS_RPC,
-        parameters,
-      );
-      if (error !== null || !isRecord(data)) throw new Error(drawFailed);
-      const { card: cardData, exhausted_category: exhaustedCategory } = data;
+      if (outcome === null) return { card: null, exhaustedCategory: null };
+      const { result } = outcome;
+      if (!isRecord(result)) throw new Error(drawFailed);
+      const { card: cardData, exhausted_category: exhaustedCategory } = result;
       const card = readIssuedCard(cardData, deckId, drawFailed);
       const drawnCategory = card?.category;
       const isExpectedCard = card === null || category === null ||
@@ -243,21 +213,16 @@ export function createCardIssuanceState(apiUrl: string, key: string) {
       updateId: number,
       category: CardCategory,
     ): Promise<number | null> {
-      const parameters = cardActionParameters(
-        userId,
-        deckId,
-        updateId,
-        category,
+      const outcome = await applyDeckAction(
+        client,
+        { userId, deckId, updateId, category, action: RESTART },
+        restartFailed,
       );
-      const { data, error } = await callCardRpc(
-        RESTART_CATEGORY_RPC,
-        parameters,
-      );
-      if (error !== null) throw new Error(restartFailed);
-      if (data === null) return null;
-      const isRestoredCount = isSafeInteger(data) && data > 0;
+      const result = outcome?.result ?? null;
+      if (result === null) return null;
+      const isRestoredCount = isSafeInteger(result) && result > 0;
       if (!isRestoredCount) throw new Error(restartFailed);
-      return data;
+      return result;
     },
     readCardImage: createCardImageReader(storage),
   };

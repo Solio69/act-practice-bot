@@ -46,6 +46,7 @@ import {
   FORCE_STOP_SIGNAL,
   FORWARDED_WEBHOOK_HEADERS,
   INTERACTIVE_SHUTDOWN_SIGNALS,
+  LEGACY_TELEGRAM_OWNER_ID_ENV,
   LOCAL_PROBE_INTERVAL_MS,
   MAX_UPDATE_BYTES,
   PROCESS_EVENT,
@@ -78,7 +79,7 @@ import {
 import { QuickTunnelError, startQuickTunnel } from "./quick-tunnel.ts";
 
 const { POST } = HTTP_METHOD;
-const { BOT_TOKEN, OWNER_ID, WEBHOOK_SECRET } = TELEGRAM_ENV;
+const { BOT_TOKEN, WEBHOOK_SECRET } = TELEGRAM_ENV;
 const { GET_ME, GET_WEBHOOK_INFO, SET_MY_COMMANDS, SET_WEBHOOK } =
   BOT_API_METHOD;
 const { abort, close, error: errorEvent } = PROCESS_EVENT;
@@ -266,7 +267,7 @@ function runProcess(
 ) {
   const env = { ...process.env };
   delete env[BOT_TOKEN];
-  delete env[OWNER_ID];
+  delete env[LEGACY_TELEGRAM_OWNER_ID_ENV];
   delete env[WEBHOOK_SECRET];
 
   const child = spawn(executable, args, {
