@@ -5,7 +5,7 @@ import { basename, resolve } from "node:path";
 import type { CardCatalogEntry } from "../src/types/card-catalog.ts";
 import { DECK_ID, type DeckId } from "../src/types/deck.ts";
 import { isRecord, isString } from "../src/lib/validation.ts";
-import { isIntactPng } from "./card-png.ts";
+import { prepareTelegramCardPng } from "./card-png.ts";
 import {
   CANVAS_FILE_NODE,
   CANVAS_PATH_SEPARATOR,
@@ -132,10 +132,11 @@ async function readDeck(
       -pngExtensionLength,
     ).trim();
     if (!title) throw new Error(invalidCard(deckId));
-    const png = await readFile(resolve(pngDirectory, fileName)).catch(() => {
-      throw new Error(invalidPng(deckId, id));
-    });
-    if (!isIntactPng(png)) throw new Error(invalidPng(deckId, id));
+    const png = await readFile(resolve(pngDirectory, fileName))
+      .then(prepareTelegramCardPng)
+      .catch(() => {
+        throw new Error(invalidPng(deckId, id));
+      });
 
     const hash = createHash(IMAGE_HASH_ALGORITHM).update(png).digest(
       IMAGE_HASH_ENCODING,

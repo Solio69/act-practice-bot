@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { basename, dirname } from "node:path";
+import { decode } from "fast-png";
 
 import {
   type CardImport,
@@ -22,6 +24,7 @@ import {
   invalidCatalogSources,
   projectRoot,
   publicationOperation,
+  roundedCardSource,
   updatedPngSource,
 } from "../fixtures/card-catalog.ts";
 
@@ -91,6 +94,22 @@ Deno.test("замена содержимого PNG меняет только п�
   });
   assert.equal(changedCards.length, totalCards);
   assert.deepEqual(cardsByStoragePath(changedCards), expected);
+});
+
+Deno.test("каталог использует хеш подготовленных байтов и сохраняет его при повторе", async () => {
+  const { source, deckId, cardId, expectedPixels, original } =
+    roundedCardSource;
+  const files = sourceFiles(source);
+  const cards = await readCardCatalog(projectRoot, files);
+  const card = cards.find(({ entry }) =>
+    entry.deck_id === deckId && entry.id === cardId
+  );
+  assert.ok(card);
+  assert.notDeepEqual(card.png, original);
+  assert.deepEqual(decode(card.png).data, expectedPixels);
+  const hash = createHash("sha256").update(card.png).digest("hex");
+  assert.equal(card.entry.storage_path, `${deckId}/${cardId}/${hash}.png`);
+  assert.deepEqual(await readCardCatalog(projectRoot, files), cards);
 });
 
 for (const { title, canvases, images } of invalidCatalogSources) {

@@ -14,9 +14,13 @@ export const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10] as const;
 export const PNG_CHUNK_FIELD_BYTES = 4;
 export const PNG_CHUNK_OVERHEAD = 12;
 export const PNG_HEADER_DATA_BYTES = 13;
+export const PNG_HEADER_COLOR_TYPE_OFFSET = 9;
+export const PNG_COLOR_TYPE_WITH_ALPHA: ReadonlySet<number> = new Set([4, 6]);
+export const PNG_OPAQUE_ALPHA = { 8: 255, 16: 65535 } as const;
 export const PNG_CHUNK_TYPE = {
   HEADER: "IHDR",
   IMAGE_DATA: "IDAT",
+  ANIMATION_CONTROL: "acTL",
   END: "IEND",
 } as const;
 export const PARENT_PATH_SEGMENT = "..";
@@ -63,6 +67,7 @@ export const CARD_SOURCES = {
 
 export const IMPORT_FAILURE_EXIT_CODE = 1;
 export const IMPORT_CARDS_COPY = {
+  invalidPngStructure: "Неверная структура PNG карты.",
   usage:
     'Использование: npm run cards:import -- "путь к папке проекта ACT в Obsidian"',
   invalidProjectRoot: "Не удалось открыть папку проекта ACT в Obsidian.",

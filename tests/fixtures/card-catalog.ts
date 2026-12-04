@@ -1,6 +1,7 @@
 import { join, resolve } from "node:path";
 
 import { HTTP_METHOD, HTTP_STATUS } from "../../src/lib/http.ts";
+import { cornerProfiles } from "./card-corners.ts";
 import { cardPngExtension, cardPngSamples } from "./card-png.ts";
 
 const projectName = "ACT практики бот";
@@ -114,6 +115,17 @@ export const catalogExpected = {
 const firstTestPath = [...images.keys()].find((path) =>
   path.startsWith(join(projectRoot, decks.test.folder))
 )!;
+const [cornerCard] = cornerProfiles;
+export const roundedCardSource = {
+  source: {
+    canvases,
+    images: new Map([...images, [firstTestPath, cornerCard.source]]),
+  },
+  deckId: "test",
+  cardId: "O01",
+  expectedPixels: cornerCard.expected,
+  original: cornerCard.source,
+};
 const extraPngPath = join(projectRoot, decks.test.folder, "Лишний файл.png");
 const [firstTestNode, secondTestNode, ...otherTestNodes] = cardNodes.test;
 const missingTestNode = [secondTestNode, ...otherTestNodes];

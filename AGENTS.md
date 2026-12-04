@@ -58,5 +58,5 @@ Spec Kit. Перед правкой кода прочитай [конститу�
 `fix: 001-example-feature`. Pull request и выпуск выполняет пользователь.
 
 <!-- SPECKIT START -->
-Текущий план фичи [Полные названия в главном меню](specs/016-main-menu-full-names/plan.md).
+Текущий план фичи [Цвет рамки в углах карты](specs/017-card-corner-background/plan.md).
 <!-- SPECKIT END -->
