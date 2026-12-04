@@ -15,6 +15,11 @@ import {
 
 type Step = { start: number } | { wait: number } | { stop: number };
 
+function finishStream(stream: PassThrough, chunks: readonly string[]) {
+  for (const chunk of chunks) stream.write(chunk);
+  stream.end();
+}
+
 function mockTunnel(attempts: readonly TunnelAttempt[], onWait?: () => void) {
   const steps: Step[] = [];
   let started = 0;
@@ -30,19 +35,15 @@ function mockTunnel(attempts: readonly TunnelAttempt[], onWait?: () => void) {
     const { promise: done, resolve: finish } = Promise.withResolvers<
       Error | null
     >();
-    const outputs = [[stdout, stdoutChunks], [stderr, stderrChunks]] as const;
+    const streams = [stdout, stderr];
 
-    if (exitMessage) {
-      void Promise.all(
-        outputs.map(([stream]) => once(stream, streamFinishedEvent)),
-      )
-        .then(() => finish(new Error(exitMessage)));
-    }
+    const finishAfterStreams = (message: string) =>
+      Promise.all(streams.map((stream) => once(stream, streamFinishedEvent)))
+        .then(() => finish(new Error(message)));
+    if (exitMessage) void finishAfterStreams(exitMessage);
     queueMicrotask(() => {
-      for (const [stream, chunks] of outputs) {
-        for (const chunk of chunks) stream.write(chunk);
-        stream.end();
-      }
+      finishStream(stdout, stdoutChunks);
+      finishStream(stderr, stderrChunks);
     });
 
     const stop = () => {

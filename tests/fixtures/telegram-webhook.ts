@@ -1,9 +1,13 @@
 import { HTTP_METHOD } from "../../src/lib/http.ts";
+
+import { cardPngExtension, cardPngSamples } from "./card-png.ts";
 import {
   back,
+  drawCallbacks,
   drawRandom,
   helpCommand,
   menuReplies,
+  menuStockCases,
   originalDeckId,
   resetCallbacks,
   resetReplies,
@@ -23,14 +27,10 @@ const groupChatType = "group";
 const callbackId = "menu-test";
 const chatId = 123;
 const ownerId = 456;
-const emptyOwnerId = "";
-const invalidOwnerId = "4.56e2";
-const unsafeOwnerId = "9007199254740992";
 const groupId = -10;
 const differentLengthSecret = "wrong-secret";
 const sameLengthSecret = "test-webhook-masked";
 const staleAction = "old:menu";
-const drawNotice = "Выдача карт пока недоступна.";
 const database = "database";
 const send = "send";
 const acknowledge = "acknowledge";
@@ -45,6 +45,36 @@ export const start = {
   message: { text: startCommand, ...privateContext },
 };
 export const repeatedStart = { ...start, update_id: secondUpdateId };
+
+const telegramSentAtSeconds = 1_800_000_000;
+const proxyReceivedAt = "1800000000421";
+const devTimingHeader = "x-act-dev-proxy-received-at";
+export const devStartTiming = {
+  requestHeader: devTimingHeader,
+  responseHeader: "x-act-dev-start-timing",
+  proxyReceivedAt,
+  first: {
+    ...start,
+    message: { ...start.message, date: telegramSentAtSeconds },
+  },
+  repeat: {
+    ...repeatedStart,
+    message: { ...repeatedStart.message, date: telegramSentAtSeconds },
+  },
+  expectedAge: 421,
+  firstResult: "first",
+  repeatResult: "repeat",
+  suppressedResult: "suppressed",
+  invalidSecret: "synthetic-invalid-token",
+  measuredFields: [
+    "edge_ms",
+    "access_ms",
+    "register_ms",
+    "menu_ms",
+    "telegram_ms",
+  ],
+  unavailableAfterAccess: ["register_ms", "menu_ms", "telegram_ms"],
+};
 export const help = {
   update_id: 5,
   message: { text: helpCommand, ...privateContext },
@@ -67,10 +97,29 @@ export const ownerStart = {
     from: { id: ownerId },
   },
 };
+const secondReaderId = 789;
+const secondReaderUpdateId = 56;
+const secondReaderStart = {
+  update_id: secondReaderUpdateId,
+  message: {
+    text: startCommand,
+    chat: { id: secondReaderId, type: privateChatType },
+    from: { id: secondReaderId },
+  },
+};
+export const multipleOriginalReaders = {
+  originalDeckUsers: [ownerId, secondReaderId],
+  starts: [ownerStart, secondReaderStart, start],
+  reads: [ownerId, secondReaderId, chatId],
+  messages: [
+    { chatId: ownerId, ...menuReplies.originalOnboarding },
+    { chatId: secondReaderId, ...menuReplies.originalOnboarding },
+    { chatId, ...menuReplies.testOnboarding },
+  ],
+};
 const callback = { id: callbackId, message: { chat }, from };
 export const callbackUpdates = {
   back: { update_id: 7, callback_query: { ...callback, data: back } },
-  draw: { update_id: 8, callback_query: { ...callback, data: drawRandom } },
   stale: { update_id: 9, callback_query: { ...callback, data: staleAction } },
 };
 
@@ -83,6 +132,7 @@ const resetUpdateIds = {
   wrongMessage: 19,
   missingMessageId: 20,
   badVersion: 21,
+  confirmedByTestUser: 33,
 };
 export const resetPromptMessageId = 47;
 const resetMessage = {
@@ -93,7 +143,14 @@ const resetMessage = {
 const resetCallback = { ...callback, message: resetMessage };
 const invalidVersion = "invalid-version";
 const { chat: ownerChat, from: ownerSender } = ownerStart.message;
-const { cancel, confirm, versionedConfirm } = resetCallbacks;
+const {
+  cancel,
+  confirm,
+  legacyWithVersion,
+  withoutEntry,
+  versionedConfirm,
+  originalVersionedConfirm,
+} = resetCallbacks;
 export const resetUpdates = {
   requested: {
     update_id: resetUpdateIds.requested,
@@ -109,13 +166,21 @@ export const resetUpdates = {
       ...resetCallback,
       from: ownerSender,
       message: { ...resetMessage, chat: ownerChat },
-      data: versionedConfirm,
+      data: originalVersionedConfirm,
     },
+  },
+  confirmedByTestUser: {
+    update_id: resetUpdateIds.confirmedByTestUser,
+    callback_query: { ...resetCallback, data: versionedConfirm },
   },
   confirmedWithoutEntry: {
     update_id: resetUpdateIds.confirmedWithoutEntry,
-    callback_query: { ...resetCallback, data: confirm },
+    callback_query: { ...resetCallback, data: withoutEntry },
   },
+  legacyConfirmations: [confirm, legacyWithVersion].map((data, index) => ({
+    update_id: resetUpdateIds.confirmedWithoutEntry + index,
+    callback_query: { ...resetCallback, data },
+  })),
   rejected: [
     {
       update_id: resetUpdateIds.wrongChat,
@@ -156,7 +221,18 @@ export const resetEntries = {
 };
 export const ownerResetAttempt = {
   ...resetEntries.original,
+  updateId: resetUpdateIds.confirmedByOwner,
   version: resetVersion,
+};
+export const testResetAttempt = {
+  ...resetEntries.test,
+  updateId: resetUpdateIds.confirmedByTestUser,
+  version: resetVersion,
+};
+export const unversionedResetAttempt = {
+  ...resetEntries.test,
+  updateId: resetUpdateIds.confirmedWithoutEntry,
+  version: null,
 };
 const { cancelled, confirmed, ownerConfirmed } = resetReplies;
 export const resetEdits = {
@@ -169,8 +245,25 @@ export const resetEdits = {
   },
 };
 export const noStartEntry = { startVersion: null };
+export const otherUnversionedConfirmation = {
+  ...resetUpdates.confirmedWithoutEntry,
+  update_id: resetUpdateIds.confirmedByTestUser,
+};
 const newStartVersion = "1a05cd01-a787-4bdb-97ba-9bef3f71cb2c";
 export const replacedStartEntry = { startVersion: newStartVersion };
+export const resetEpoch = "41caea6e-3274-4030-b8cb-331c38636125";
+export const resetEpochPrompt = {
+  ...resetReplies.prompt,
+  replyMarkup: {
+    inline_keyboard: [[
+      resetReplies.prompt.replyMarkup.inline_keyboard[0][0],
+      {
+        ...resetReplies.prompt.replyMarkup.inline_keyboard[0][1],
+        callback_data: `${withoutEntry}:${resetEpoch}`,
+      },
+    ]],
+  },
+};
 export const firstEditUnavailable = { isFirstEditAvailable: false };
 export const otherUpdates = [
   {
@@ -197,12 +290,7 @@ export const wrongSecrets = [differentLengthSecret, sameLengthSecret];
 export const databaseUnavailable = { isDatabaseReady: false };
 export const sendUnavailable = { isSendAvailable: false };
 export const callbackUnavailable = { isCallbackAvailable: false };
-export const originalDeckConfigured = { ownerId };
-export const ownerIdSettings = {
-  raw: `${ownerId}`,
-  parsed: ownerId,
-  invalid: [undefined, emptyOwnerId, invalidOwnerId, unsafeOwnerId],
-};
+export const originalDeckConfigured = { originalDeckUsers: [ownerId] };
 export const requests = {
   wrongMethod: { url: webhookUrl, init: { method: GET } },
   missingSecret: {
@@ -242,7 +330,6 @@ export const staleResetAcknowledged = {
   queryId: callbackId,
   text: staleResetNotice,
 };
-export const drawAcknowledged = { queryId: callbackId, text: drawNotice };
 export const firstRegistration = {
   userId: chatId,
   deckId: testDeckId,
@@ -258,6 +345,413 @@ export const ownerRegistration = {
   deckId: originalDeckId,
   updateId: ownerStart.update_id,
 };
+
+const [, drawOpenness, drawAwareness, drawEngagement] = drawCallbacks;
+const openness = "openness";
+const awareness = "awareness";
+const engagement = "engagement";
+export const initialRemaining = {
+  [originalDeckId]: { openness: 21, awareness: 19, engagement: 15 },
+  [testDeckId]: { openness: 8, awareness: 8, engagement: 8 },
+};
+const firstDrawUpdateId = 22;
+const drawButtons = [
+  { action: drawRandom, filter: null, category: openness },
+  { action: drawOpenness, filter: openness, category: openness },
+  { action: drawAwareness, filter: awareness, category: awareness },
+  { action: drawEngagement, filter: engagement, category: engagement },
+] as const;
+const deckDrawCases = [
+  {
+    deckId: testDeckId,
+    chat,
+    from,
+    config: {},
+    ids: { openness: "O01", awareness: "M02", engagement: "V03" },
+  },
+  {
+    deckId: originalDeckId,
+    chat: ownerChat,
+    from: ownerSender,
+    config: originalDeckConfigured,
+    ids: { openness: "Y01", awareness: "B02", engagement: "R03" },
+  },
+] as const;
+const { initial, revised } = cardPngSamples;
+const pngByCategory = {
+  [openness]: initial,
+  [awareness]: revised,
+  [engagement]: initial,
+};
+const { replyMarkup: cardReplyMarkup } = menuReplies.testHelpMenu;
+export const drawCases = deckDrawCases.flatMap((deck, deckIndex) => {
+  const { deckId, chat, from, config, ids } = deck;
+  const { id: userId } = from;
+  return drawButtons.map(({ action, filter, category }, index) => {
+    const id = ids[category];
+    const { photo, hash } = pngByCategory[category];
+    const storagePath = `${deckId}/${id}/${hash}${cardPngExtension}`;
+    const updateId = firstDrawUpdateId + deckIndex * drawButtons.length + index;
+    return {
+      title:
+        `выдача ${deckId} через ${action} отправляет изображение своей колоды`,
+      config,
+      update: {
+        update_id: updateId,
+        callback_query: { ...callback, message: { chat }, from, data: action },
+      },
+      draw: { userId, deckId, updateId, category: filter },
+      card: { deck_id: deckId, id, category, storage_path: storagePath },
+      photo: {
+        chatId: userId,
+        photo,
+        replyMarkup: cardReplyMarkup,
+      },
+    };
+  });
+});
+export const issuedCardImages = new Map(
+  drawCases.map(({ card: { storage_path }, photo: { photo } }) => [
+    storage_path,
+    photo,
+  ]),
+);
+
+const { state: { remaining }, keyboard: partialTestKeyboard } =
+  menuStockCases[testDeckId];
+const { testOnboarding, testMainMenu } = menuReplies;
+const { text: mainMenuText } = testMainMenu;
+const activeCardAction = "menu:active-card";
+const activeCardButton = {
+  text: "🃏 Активная карта",
+  callback_data: activeCardAction,
+};
+const currentMainWithActive = {
+  ...testMainMenu,
+  replyMarkup: {
+    inline_keyboard: [...partialTestKeyboard, [activeCardButton]],
+  },
+};
+const cardBackUpdateId = 32;
+const cardMessageId = 48;
+export const currentMenuCase = {
+  config: { remaining, activeCard: drawCases[0].card },
+  cardBack: {
+    update_id: cardBackUpdateId,
+    callback_query: {
+      ...callback,
+      message: { chat, message_id: cardMessageId, caption: "Любопытство" },
+      data: back,
+    },
+  },
+  menu: { chatId, ...currentMainWithActive },
+  cancelled: {
+    chatId,
+    messageId: resetPromptMessageId,
+    ...currentMainWithActive,
+    text: `Сброс отменён\n\n${mainMenuText}`,
+  },
+};
+const activeCardUpdateId = 34;
+export const activeCardCases = deckDrawCases.map(({ deckId }, deckIndex) => {
+  const first = drawCases[deckIndex * drawButtons.length];
+  const next = drawCases[deckIndex * drawButtons.length + 2];
+  const { callback_query: firstDrawCallback } = first.update;
+  const { userId } = first.draw;
+  const menuMessage = {
+    ...firstDrawCallback.message,
+    message_id: cardMessageId,
+  };
+  const activeCallback = {
+    ...firstDrawCallback,
+    message: menuMessage,
+    data: activeCardAction,
+  };
+  const updateId = activeCardUpdateId + deckIndex;
+  return {
+    title: `старая кнопка показывает текущую активную карту колоды ${deckId}`,
+    first,
+    next,
+    config: {
+      ...first.config,
+      issuedCard: first.card,
+      subsequentCard: next.card,
+    },
+    entry: { userId, deckId },
+    show: { update_id: updateId, callback_query: activeCallback },
+    showBeforeNextDraw: {
+      update_id: updateId + deckDrawCases.length,
+      callback_query: activeCallback,
+    },
+    showAgain: {
+      update_id: updateId + 2 * deckDrawCases.length,
+      callback_query: activeCallback,
+    },
+  };
+});
+const [testActive, ownerActive] = activeCardCases;
+const { show: ownerShow } = ownerActive;
+const { callback_query: ownerCallback } = ownerShow;
+export const activeCardFailures = {
+  empty: {
+    config: {},
+    show: ownerShow,
+    entry: { userId: ownerId, deckId: testDeckId },
+  },
+  wrongDeck: {
+    config: { activeCard: ownerActive.first.card },
+    show: ownerShow,
+  },
+  group: {
+    ...ownerShow,
+    callback_query: {
+      ...ownerCallback,
+      message: { chat: { id: groupId, type: groupChatType } },
+    },
+  },
+  read: { ...testActive.first.config, isActiveReadAvailable: false },
+};
+export const issuanceFailures = {
+  empty: { issuedCard: null },
+  remaining: { isRemainingAvailable: false },
+  draw: { isDrawAvailable: false },
+  image: { isFirstImageAvailable: false },
+  photo: { isFirstPhotoAvailable: false },
+  storageError: "Card image unavailable",
+};
+export const activeDeliveryFailures = [
+  {
+    title: "повтор просмотра после отказа Storage",
+    config: issuanceFailures.image,
+    attempts: 1,
+  },
+  {
+    title: "повтор просмотра после отказа Telegram",
+    config: issuanceFailures.photo,
+    attempts: 2,
+  },
+];
+
+const restartAction = "menu:restart:openness";
+const restartButton = {
+  text: "🔄 Начать категорию заново",
+  callback_data: restartAction,
+};
+const restartKeyboard = {
+  inline_keyboard: [[restartButton], ...cardReplyMarkup.inline_keyboard],
+};
+const restartMenuExpectations = [
+  {
+    categoryName: "Любопытство",
+    counts: { openness: 0, awareness: 7, engagement: 8 },
+    confirmation: "В ней снова 8 карт.",
+    totalLabel: "🎲 Случайная карта · 23",
+    awarenessLabel: "🔵 Замечание · 7",
+    menu: menuReplies.testMainMenu,
+  },
+  {
+    categoryName: "Открытость",
+    counts: { openness: 0, awareness: 18, engagement: 15 },
+    confirmation: "В ней снова 21 карта.",
+    totalLabel: "🎲 Случайная карта · 54",
+    awarenessLabel: "🔵 Осознанность · 18",
+    menu: menuReplies.originalMainMenu,
+  },
+] as const;
+const restartUpdateId = 50;
+export const categoryRestartCases = deckDrawCases.map(({ deckId }, index) => {
+  const first = index * drawButtons.length;
+  const random = drawCases[first];
+  const selected = drawCases[first + 1];
+  const { config, card, photo, draw, update } = selected;
+  const { userId } = draw;
+  const { category, storage_path: path } = card;
+  const { callback_query: selectedCallback } = update;
+  const {
+    categoryName,
+    counts,
+    confirmation,
+    totalLabel,
+    awarenessLabel,
+    menu,
+  } = restartMenuExpectations[index];
+  const {
+    replyMarkup: {
+      inline_keyboard: [, opennessRow, [awarenessButton], engagementRow],
+    },
+  } = menu;
+  const updateId = restartUpdateId + index;
+  const size = initialRemaining[deckId].openness;
+  const notice = `Все карты категории «${categoryName}» получены.`;
+  return {
+    title: `последняя карта категории и нулевой выбор в колоде ${deckId}`,
+    restartTitle:
+      `перезапуск категории и меню с полным вектором колоды ${deckId}`,
+    drawConfig: {
+      ...config,
+      issuedCard: card,
+      exhaustedCategory: category,
+    },
+    restartConfig: {
+      ...config,
+      activeCard: card,
+      remaining: counts,
+      restoredCount: size,
+    },
+    randomUpdate: random.update,
+    selectedUpdate: update,
+    draws: [random.draw, selected.draw],
+    path,
+    cardPhoto: {
+      ...photo,
+      replyMarkup: restartKeyboard,
+    },
+    finalPool: { config: { ...config, issuedCard: card }, photo },
+    notice: { chatId: userId, text: notice, replyMarkup: restartKeyboard },
+    restart: {
+      update_id: updateId,
+      callback_query: { ...selectedCallback, data: restartAction },
+    },
+    back: {
+      update_id: updateId + deckDrawCases.length,
+      callback_query: { ...selectedCallback, data: back },
+    },
+    request: { userId, deckId, updateId, category },
+    confirmed: {
+      chatId: userId,
+      text: `Категория «${categoryName}» начата заново.\n${confirmation}`,
+      replyMarkup: cardReplyMarkup,
+    },
+    menu: {
+      chatId: userId,
+      ...menu,
+      replyMarkup: {
+        inline_keyboard: [
+          [{ text: totalLabel, callback_data: drawRandom }],
+          opennessRow,
+          [{ ...awarenessButton, text: awarenessLabel }],
+          engagementRow,
+          [activeCardButton],
+        ],
+      },
+    },
+  };
+});
+
+const [testRestartCase, ownerRestartCase] = categoryRestartCases;
+const { restart: ownerRestart } = ownerRestartCase;
+const { callback_query: restartCallback } = ownerRestart;
+const invalidRestartAction = "menu:restart:unknown";
+export const categoryRestartFailures = {
+  expectedRequest: { ...ownerRestartCase.request, deckId: testDeckId },
+  stale: ownerRestart,
+  rejected: [
+    {
+      ...ownerRestart,
+      callback_query: { ...restartCallback, data: invalidRestartAction },
+    },
+    {
+      ...ownerRestart,
+      callback_query: {
+        ...restartCallback,
+        message: { chat: { id: groupId, type: groupChatType } },
+      },
+    },
+  ],
+  unavailable: { isRestartAvailable: false },
+  firstSendFailure: {
+    ...testRestartCase.restartConfig,
+    isFirstSendAvailable: false,
+  },
+};
+
+const progressResetUpdateId = 64;
+export const resetProgressCases = activeCardCases.map((activeCase, index) => {
+  const { config, first, show, entry } = activeCase;
+  const { confirmedByTestUser, confirmedByOwner } = resetUpdates;
+  const confirmations = [confirmedByTestUser, confirmedByOwner];
+  const replies = [resetEdits.confirmed, resetEdits.ownerConfirmed];
+  return {
+    title:
+      `полный сброс восстанавливает остатки и пропускает старую выдачу колоды ${entry.deckId}`,
+    photoTitle: `сброс до отправки задержанного PNG для колоды ${entry.deckId}`,
+    config: {
+      ...config,
+      activeCard: first.card,
+      remaining,
+    },
+    draw: first.update,
+    active: show,
+    confirm: {
+      ...confirmations[index],
+      update_id: progressResetUpdateId + index,
+    },
+    confirmed: replies[index],
+    photo: first.photo,
+  };
+});
+
+const freshStartUpdateId = 70;
+export const freshStartAfterReset = { ...start, update_id: freshStartUpdateId };
+export const freshTestIntro = { chatId, ...testOnboarding };
+
+export const resetProgressFailures = {
+  mutation: { isResetAvailable: false },
+  delivery: { isDeliveryCheckAvailable: false },
+};
+
+const originalDrawCase = drawCases[drawButtons.length];
+const {
+  update: originalDrawUpdate,
+  card: originalDrawCard,
+  draw: { userId: originalReaderId },
+} = originalDrawCase;
+const freshAccessUpdateId = 92;
+const freshAccessDraw = {
+  ...originalDrawUpdate,
+  update_id: freshAccessUpdateId,
+};
+const { card: testCard, photo: testPhoto } = drawCases[0];
+const resetFromOtherDeckAction = `${confirm}:${originalDeckId}`;
+const resetForOtherDeck = {
+  ...resetUpdates.confirmedWithoutEntry,
+  callback_query: {
+    ...resetCallback,
+    data: resetFromOtherDeckAction,
+  },
+};
+export const deckAccessCases = {
+  readFailure: { isDeckAccessAvailable: false },
+  suppressedStart: { isStartSuppressed: true },
+  switchedReset: resetForOtherDeck,
+  revokedPhoto: {
+    update: originalDrawUpdate,
+    userId: originalReaderId,
+    config: { ...originalDeckConfigured, issuedCard: originalDrawCard },
+  },
+  pendingPaths: [originalDrawCard.storage_path],
+  newClick: {
+    update: freshAccessDraw,
+    config: {
+      ...originalDeckConfigured,
+      issuedCard: originalDrawCard,
+      subsequentCard: testCard,
+    },
+    expectedDraws: [
+      originalDrawCase.draw,
+      {
+        ...originalDrawCase.draw,
+        updateId: freshAccessUpdateId,
+        deckId: testDeckId,
+      },
+    ],
+    expectedPhotos: [originalDrawCase.photo, {
+      ...testPhoto,
+      chatId: originalReaderId,
+    }],
+  },
+};
+
 export function post(update: unknown, token = testWebhookSecret) {
   return new Request(webhookUrl, {
     method: POST,

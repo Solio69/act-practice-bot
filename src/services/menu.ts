@@ -1,21 +1,36 @@
 import { isString } from "../lib/validation.ts";
 import { EMPTY_STRING } from "../telegram/constants.ts";
 import { BOLD_TEXT_ENTITY } from "../telegram/protocol.ts";
+import type {
+  CardCategory,
+  CardMenuState,
+  CardRemaining,
+} from "../types/card-catalog.ts";
 import { DECK_ID, type DeckId } from "../types/deck.ts";
 import {
+  LEGACY_RESET_CONFIRM_ACTION,
   MENU_CALLBACK,
+  MENU_CALLBACK_SEPARATOR,
+  MENU_CARD_COUNT_FORMS,
+  MENU_CARD_COUNT_RULES,
   MENU_CATEGORIES,
+  MENU_CATEGORIES_BY_ID,
   MENU_COPY,
+  MENU_DRAW_ACTIONS,
   MENU_ENTRY_VERSION_PATTERN,
   MENU_LAYOUT,
   MENU_RESET_CONFIRM_PREFIX,
+  MENU_RESTART_CATEGORY_ACTIONS,
+  MENU_RESTART_CATEGORY_PREFIX,
   MENU_SCREEN,
 } from "./menu.constants.ts";
 
 const { ORIGINAL, TEST } = DECK_ID;
 const { INTRO, MAIN, HELP } = MENU_SCREEN;
-const { BACK, DRAW_RANDOM, RESET_CANCEL, RESET_CONFIRM } = MENU_CALLBACK;
+const { BACK, ACTIVE_CARD, DRAW_RANDOM, RESET_CANCEL, RESET_CONFIRM } =
+  MENU_CALLBACK;
 const {
+  activeCard,
   aboutActTitle,
   aboutActNamePrefix,
   aboutActFullName,
@@ -25,12 +40,18 @@ const {
   intro,
   main,
   randomCard,
+  restartCategory,
+  categoryExhausted,
+  categoryRestarted,
+  categoryStockRestored,
+  cardCountDefaultForm,
   resetPrompt,
   resetCancel,
   resetConfirm,
   resetCancelled,
   resetConfirmed,
   returnToMain,
+  unknownCategory,
 } = MENU_COPY;
 const {
   lineBreak,
@@ -44,6 +65,7 @@ const { length: resetConfirmPrefixLength } = MENU_RESET_CONFIRM_PREFIX;
 export type MenuScreen = typeof MENU_SCREEN[keyof typeof MENU_SCREEN];
 type MenuCallback =
   | typeof MENU_CALLBACK[keyof typeof MENU_CALLBACK]
+  | `${typeof MENU_RESTART_CATEGORY_PREFIX}${CardCategory}`
   | `${typeof MENU_RESET_CONFIRM_PREFIX}${string}`;
 
 interface MenuButton {
@@ -63,11 +85,13 @@ export interface MenuMessage {
   replyMarkup: { inline_keyboard: MenuButton[][] };
 }
 
-export function resolveDeck(
-  telegramUserId: number,
-  ownerId: number | undefined,
-): DeckId {
-  return telegramUserId === ownerId ? ORIGINAL : TEST;
+export interface CardPhoto {
+  photo: Blob;
+  replyMarkup: MenuMessage["replyMarkup"];
+}
+
+export function resolveDeck(useOriginalDeck: boolean): DeckId {
+  return useOriginalDeck ? ORIGINAL : TEST;
 }
 
 const createButton = (text: string, callback: MenuCallback): MenuButton => ({
@@ -75,18 +99,20 @@ const createButton = (text: string, callback: MenuCallback): MenuButton => ({
   callback_data: callback,
 });
 
-function selectCategories(deckId: DeckId) {
-  return MENU_CATEGORIES.map(({ callback, decks, question, description }) => {
-    const { circle, name, count } = decks[deckId];
-    return {
-      callback,
-      question,
-      description,
-      name,
-      count,
-      labelPrefix: `${circle}${categoryLabelSeparator}`,
-    };
-  });
+function selectCategories(deckId: DeckId, remaining?: CardRemaining) {
+  return MENU_CATEGORIES.map(
+    ({ callback, category, decks, question, description }) => {
+      const { circle, name, count: startCount } = decks[deckId];
+      return {
+        callback,
+        question,
+        description,
+        name,
+        count: remaining?.[category] ?? startCount,
+        labelPrefix: `${circle}${categoryLabelSeparator}`,
+      };
+    },
+  );
 }
 
 type MenuCategory = ReturnType<typeof selectCategories>[number];
@@ -124,20 +150,92 @@ function renderDrawKeyboard(
   const total = categories.reduce((sum, { count }) => sum + count, 0);
   return [
     [createButton(`${randomCard}${countSeparator}${total}`, DRAW_RANDOM)],
-    categories.map(({ labelPrefix, name, count, callback }) =>
-      createButton(`${labelPrefix}${name}${countSeparator}${count}`, callback)
-    ),
+    ...categories.map(({ labelPrefix, name, count, callback }) => [
+      createButton(`${labelPrefix}${name}${countSeparator}${count}`, callback),
+    ]),
   ];
 }
 
-export function renderMenu(deckId: DeckId, screen: MenuScreen): MenuMessage {
-  const categories = selectCategories(deckId);
-  const inlineKeyboard = screen === HELP
-    ? [[createButton(returnToMain, BACK)]]
-    : renderDrawKeyboard(categories);
-  const replyMarkup = { inline_keyboard: inlineKeyboard };
+const renderBackKeyboard = (): MenuButton[][] => [
+  [createButton(returnToMain, BACK)],
+];
+
+export function readDrawCategory(action: string | undefined) {
+  if (action !== undefined) return MENU_DRAW_ACTIONS.get(action);
+}
+
+export function readCategoryRestart(action: string | undefined) {
+  if (action !== undefined) return MENU_RESTART_CATEGORY_ACTIONS.get(action);
+}
+
+function getCategoryName(deckId: DeckId, category: CardCategory): string {
+  const selected = MENU_CATEGORIES_BY_ID.get(category);
+  if (!selected) throw new Error(unknownCategory);
+  const { decks } = selected;
+  const { name } = decks[deckId];
+  return name;
+}
+
+const renderRestartKeyboard = (category: CardCategory): MenuButton[][] => [
+  [createButton(restartCategory, `${MENU_RESTART_CATEGORY_PREFIX}${category}`)],
+  ...renderBackKeyboard(),
+];
+
+export function renderCategoryRestartOffer(
+  deckId: DeckId,
+  category: CardCategory,
+): MenuMessage {
+  const name = getCategoryName(deckId, category);
+  return {
+    text: categoryExhausted(name),
+    replyMarkup: { inline_keyboard: renderRestartKeyboard(category) },
+  };
+}
+
+export function renderCategoryRestartResult(
+  deckId: DeckId,
+  category: CardCategory,
+  count: number,
+): MenuMessage {
+  const name = getCategoryName(deckId, category);
+  const plural = MENU_CARD_COUNT_RULES.select(count);
+  const word = MENU_CARD_COUNT_FORMS.get(plural) ?? cardCountDefaultForm;
+  return {
+    text: [categoryRestarted(name), categoryStockRestored(count, word)].join(
+      lineBreak,
+    ),
+    replyMarkup: { inline_keyboard: renderBackKeyboard() },
+  };
+}
+
+export function renderCardPhoto(
+  photo: Blob,
+  restartableCategory: CardCategory | null,
+): CardPhoto {
+  const keyboard = restartableCategory === null
+    ? renderBackKeyboard()
+    : renderRestartKeyboard(restartableCategory);
+  return { photo, replyMarkup: { inline_keyboard: keyboard } };
+}
+
+export function renderMenu(
+  deckId: DeckId,
+  screen: MenuScreen,
+  state?: CardMenuState,
+): MenuMessage {
+  const { remaining, isActiveCardAvailable } = state ?? {};
+  const categories = selectCategories(deckId, remaining);
+  if (screen === HELP) {
+    return {
+      ...renderAboutAct(categories),
+      replyMarkup: { inline_keyboard: renderBackKeyboard() },
+    };
+  }
+  const keyboard = renderDrawKeyboard(categories);
+  const isActiveVisible = screen === MAIN && isActiveCardAvailable === true;
+  if (isActiveVisible) keyboard.push([createButton(activeCard, ACTIVE_CARD)]);
+  const replyMarkup = { inline_keyboard: keyboard };
   if (screen === MAIN) return { text: main, replyMarkup };
-  if (screen === HELP) return { ...renderAboutAct(categories), replyMarkup };
 
   return { text: intro.join(paragraphBreak), replyMarkup };
 }
@@ -147,20 +245,30 @@ export function isMenuEntryVersion(value: unknown): value is string {
 }
 
 export function readResetAction(action: string | undefined) {
-  if (action === RESET_CANCEL || action === RESET_CONFIRM) {
-    return { type: action, entryVersion: undefined };
-  }
+  if (action === RESET_CANCEL) return { type: RESET_CANCEL } as const;
+  if (action === RESET_CONFIRM) return LEGACY_RESET_CONFIRM_ACTION;
+
   if (!action?.startsWith(MENU_RESET_CONFIRM_PREFIX)) return;
-  const entryVersion = action.slice(resetConfirmPrefixLength);
-  if (isMenuEntryVersion(entryVersion)) {
-    return { type: RESET_CONFIRM, entryVersion };
-  }
+  const target = action.slice(resetConfirmPrefixLength);
+  const isLegacyConfirmation = MENU_ENTRY_VERSION_PATTERN.test(target);
+  if (isLegacyConfirmation) return LEGACY_RESET_CONFIRM_ACTION;
+
+  const [deckId, version, extra] = target.split(MENU_CALLBACK_SEPARATOR, 3);
+  const isKnownDeck = deckId === ORIGINAL || deckId === TEST;
+  const isInvalidVersion = version !== undefined &&
+    !isMenuEntryVersion(version);
+  if (!isKnownDeck || extra !== undefined || isInvalidVersion) return;
+  return { type: RESET_CONFIRM, deckId, entryVersion: version ?? null };
 }
 
-export function renderResetPrompt(entryVersion: string | null): MenuMessage {
+export function renderResetPrompt(
+  deckId: DeckId,
+  entryVersion: string | null,
+): MenuMessage {
+  const deckAction = `${MENU_RESET_CONFIRM_PREFIX}${deckId}` as const;
   const confirmAction = entryVersion === null
-    ? RESET_CONFIRM
-    : `${MENU_RESET_CONFIRM_PREFIX}${entryVersion}` as const;
+    ? deckAction
+    : `${deckAction}${MENU_CALLBACK_SEPARATOR}${entryVersion}` as const;
   return {
     text: resetPrompt,
     replyMarkup: {
@@ -175,8 +283,13 @@ export function renderResetPrompt(entryVersion: string | null): MenuMessage {
 export function renderResetResult(
   deckId: DeckId,
   isConfirmed: boolean,
+  state: CardMenuState,
 ): MenuMessage {
-  const { text, replyMarkup } = renderMenu(deckId, isConfirmed ? INTRO : MAIN);
+  const { text, replyMarkup } = renderMenu(
+    deckId,
+    isConfirmed ? INTRO : MAIN,
+    state,
+  );
   const notice = isConfirmed ? resetConfirmed : resetCancelled;
   return { text: `${notice}${paragraphBreak}${text}`, replyMarkup };
 }

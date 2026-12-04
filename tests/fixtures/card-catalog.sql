@@ -1,0 +1,37 @@
+create temporary table act_card_test_rows (
+  scenario text primary key,
+  deck_id text not null,
+  id text not null,
+  title text not null,
+  category text not null,
+  storage_path text not null,
+  is_valid boolean not null
+) on commit drop;
+
+insert into act_card_test_rows values
+  ('original card', 'original', 'A01', 'Original practice', 'awareness',
+    'original/A01/' || repeat('a', 64) || '.png', true),
+  ('same ID in test deck', 'test', 'A01', 'Test practice', 'openness',
+    'test/A01/' || repeat('b', 64) || '.png', true),
+  ('unknown deck', 'other', 'A02', 'Practice', 'openness',
+    'other/A02/' || repeat('a', 64) || '.png', false),
+  ('unknown category', 'test', 'A02', 'Practice', 'other',
+    'test/A02/' || repeat('a', 64) || '.png', false),
+  ('lower case ID', 'test', 'a02', 'Practice', 'openness',
+    'test/a02/' || repeat('a', 64) || '.png', false),
+  ('empty title', 'test', 'A02', '', 'openness',
+    'test/A02/' || repeat('a', 64) || '.png', false),
+  ('untrimmed title', 'test', 'A02', E'\tPractice ', 'openness',
+    'test/A02/' || repeat('a', 64) || '.png', false),
+  ('path belongs to another deck', 'test', 'A02', 'Practice', 'openness',
+    'original/A02/' || repeat('a', 64) || '.png', false),
+  ('path belongs to another card', 'test', 'A02', 'Practice', 'openness',
+    'test/A03/' || repeat('a', 64) || '.png', false),
+  ('short hash', 'test', 'A02', 'Practice', 'openness',
+    'test/A02/' || repeat('a', 63) || '.png', false),
+  ('upper case hash', 'test', 'A02', 'Practice', 'openness',
+    'test/A02/' || repeat('A', 64) || '.png', false),
+  ('non-PNG extension', 'test', 'A02', 'Practice', 'openness',
+    'test/A02/' || repeat('a', 64) || '.jpg', false),
+  ('nested object', 'test', 'A02', 'Practice', 'openness',
+    'test/A02/nested/' || repeat('a', 64) || '.png', false);

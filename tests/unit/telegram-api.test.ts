@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { HTTP_METHOD } from "../../src/lib/http.ts";
+import { HTTP_METHOD, REJECT_REDIRECTS } from "../../src/lib/http.ts";
 import {
   callTelegramBotApi,
   createTelegramBotApi,
@@ -9,6 +9,8 @@ import {
   editRejections,
   editRequest,
   sendHelpRequest,
+  sendPhotoRejection,
+  sendPhotoRequest,
   unchangedEditResponse,
   unreadableEditResponses,
 } from "../fixtures/telegram-api.ts";
@@ -16,8 +18,8 @@ import { testBotToken } from "../fixtures/telegram.ts";
 
 const { POST } = HTTP_METHOD;
 
-async function assertBotApiRequest(
-  { url, body, response }: { url: string; body: unknown; response: unknown },
+async function captureBotApiRequest(
+  { url, response }: { url: string; response: unknown },
   action: () => Promise<void>,
 ) {
   const originalFetch = globalThis.fetch;
@@ -35,9 +37,21 @@ async function assertBotApiRequest(
   assert.equal(requests.length, 1);
   const [[target, init]] = requests;
   assert.ok(init);
-  const { method, body: payload } = init;
+  const { method, redirect } = init;
   assert.equal(target, url);
   assert.equal(method, POST);
+  assert.equal(redirect, REJECT_REDIRECTS);
+  return init;
+}
+
+async function assertBotApiRequest(
+  { url, body, response }: { url: string; body: unknown; response: unknown },
+  action: () => Promise<void>,
+) {
+  const { body: payload } = await captureBotApiRequest(
+    { url, response },
+    action,
+  );
   assert.deepEqual(JSON.parse(String(payload)), body);
 }
 
@@ -57,6 +71,49 @@ Deno.test("бот заменяет текст и кнопки сообщения
     editRequest,
     () => editMessage(chatId, messageId, message),
   );
+});
+
+Deno.test("бот отправляет PNG без подписи и с кнопкой меню в multipart", async () => {
+  const {
+    chatId,
+    message,
+    url,
+    formFields,
+    fieldNames,
+    fileName,
+    fileType,
+    fileBytes,
+  } = sendPhotoRequest;
+  const { sendCardPhoto } = createTelegramBotApi(testBotToken);
+  const init = await captureBotApiRequest(
+    sendPhotoRequest,
+    () => sendCardPhoto(chatId, message),
+  );
+  const { body, headers } = init;
+  assert.ok(body instanceof FormData);
+  assert.equal(headers, undefined);
+  const multipart = await new Request(url, init).formData();
+  assert.deepEqual([...multipart.keys()].sort(), fieldNames);
+  const { photo, ...fields } = Object.fromEntries(multipart);
+  assert.deepEqual(fields, formFields);
+  assert.ok(photo instanceof File);
+  const { name, type } = photo;
+  assert.equal(name, fileName);
+  assert.equal(type, fileType);
+  assert.deepEqual(new Uint8Array(await photo.arrayBuffer()), fileBytes);
+});
+
+Deno.test("отказ в отправке PNG не раскрывает URL с токеном", async () => {
+  const { chatId, message: photo } = sendPhotoRequest;
+  const { status, response, message } = sendPhotoRejection;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = () => Promise.resolve(Response.json(response, { status }));
+  try {
+    const { sendCardPhoto } = createTelegramBotApi(testBotToken);
+    await assert.rejects(() => sendCardPhoto(chatId, photo), { message });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 Deno.test("бот принимает повторное редактирование с тем же текстом и кнопками", async () => {

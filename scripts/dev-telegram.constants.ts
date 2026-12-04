@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { CONTENT_TYPE_HEADER } from "../src/lib/http.ts";
+import { MILLISECONDS_PER_SECOND } from "../src/lib/time.constants.ts";
 import {
   type BotApiMethod,
   HELP_COMMAND,
@@ -23,6 +24,12 @@ export const PROJECT_DIR = fileURLToPath(
 );
 export const ENV_FILE = resolve(PROJECT_DIR, ENV_FILENAME);
 export const DEV_BOT_USERNAME = "act_practice_dev_bot";
+const LEGACY_TELEGRAM_OWNER_ID_ENV = "TELEGRAM_OWNER_ID";
+export const TELEGRAM_CHILD_ENV_KEYS = [
+  BOT_TOKEN,
+  WEBHOOK_SECRET,
+  LEGACY_TELEGRAM_OWNER_ID_ENV,
+] as const;
 export const CLOUDFLARED_COMMAND = "cloudflared";
 export const CLOUDFLARED_BIN_ENV = "CLOUDFLARED_BIN";
 export const PROXY_HOST = "127.0.0.1";
@@ -73,7 +80,6 @@ export const TUNNEL_PROVISIONING_RESPONSE_PATTERN =
   /failed to (?:read quick-tunnel response|unmarshal quick tunnel|parse quick tunnel id)/iu;
 export const LAST_SERVER_ERROR_STATUS = 599;
 export const TUNNEL_RETRY_DELAYS_MS = [15_000, 30_000] as const;
-const MILLISECONDS_PER_SECOND = 1_000;
 export const TUNNEL_LOG_MESSAGES = [
   [/Requesting new quick Tunnel/iu, "Cloudflare запрашивает адрес туннеля."],
   [/Registered tunnel connection/iu, "Cloudflare подключил туннель."],
@@ -92,7 +98,6 @@ export const TUNNEL_LOG_MESSAGES = [
 ] as const;
 
 const SUPABASE = "supabase";
-export const WINDOWS_PLATFORM = "win32";
 export const WINDOWS_SUPABASE_BINARY = `${SUPABASE}.exe`;
 export const SUPABASE_BINARY = SUPABASE;
 export const SUPABASE_BIN_DIRECTORY = resolve(
@@ -139,6 +144,18 @@ export const FORCE_STOP_SIGNAL = "SIGKILL";
 export const STDIO = ["ignore", "pipe", "pipe"] as const;
 export const SUCCESS_EXIT_CODE = 0;
 export const FAILURE_EXIT_CODE = 1;
+
+export const DEV_TERMINAL_ENV = {
+  NO_COLOR: "NO_COLOR",
+  NODE_DISABLE_COLORS: "NODE_DISABLE_COLORS",
+  TERM: "TERM",
+} as const;
+export const DEV_TERMINAL_STYLE = {
+  BOLD_GREEN: "\x1b[1;32m",
+  RESET: "\x1b[0m",
+  DUMB_TERM: "dumb",
+} as const;
+export const DEV_START_TIMING_LOG_PREFIX = `DEV ${START_COMMAND}`;
 export const PROCESS_EVENT = {
   abort: "abort",
   close: "close",
@@ -194,6 +211,10 @@ export const DEV_RUNNER_COPY = {
     "Cloudflare выдал адрес. Проверяю внешний маршрут вебхука.",
   publicRouteUnavailable: "Вебхук недоступен через Cloudflare Quick Tunnel.",
   ready:
-    `Бот @${DEV_BOT_USERNAME} готов. Отправь ему ${START_COMMAND} в Telegram.`,
+    `🚀 Бот @${DEV_BOT_USERNAME} готов. Отправь ему ${START_COMMAND} в Telegram.`,
+  catalogEmpty: "⚠️ Карты ещё не загружены",
+  catalogUnavailable: "⚠️ Не удалось проверить каталог карт",
+  startupDuration: (milliseconds: number) =>
+    `DEV запуск до готовности ${milliseconds} мс`,
   startFailed: "Ошибка локального запуска DEV-бота.",
 };
