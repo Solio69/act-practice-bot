@@ -35,8 +35,20 @@ import {
   HELP_COMMAND,
   MESSAGE_UPDATE_TYPE,
   RESET_COMMAND,
+  START_COMMAND,
   WEBHOOK_SECRET_HEADER,
 } from "./protocol.ts";
+import {
+  DEV_PROXY_RECEIVED_AT_HEADER,
+  START_TIMING_RESULT,
+  START_TIMING_STEP,
+} from "./start-timing.constants.ts";
+import {
+  createStartTiming,
+  readTimingTick,
+  type StartTiming,
+  type StartTimingStep,
+} from "./start-timing.ts";
 import { readMenuEvent } from "./updates.ts";
 
 const { POST } = HTTP_METHOD;
@@ -52,6 +64,8 @@ const { ACTIVE_CARD, BACK, RESET_CONFIRM } = MENU_CALLBACK;
 const { resetPrompt } = MENU_COPY;
 const { INTRO, MAIN, HELP } = MENU_SCREEN;
 const { staleReset } = TELEGRAM_COPY;
+const { ACCESS, REGISTER, MENU, TELEGRAM } = START_TIMING_STEP;
+const { FIRST, REPEAT, SUPPRESSED } = START_TIMING_RESULT;
 const encoder = new TextEncoder();
 
 type MenuEvent = NonNullable<ReturnType<typeof readMenuEvent>>;
@@ -122,6 +136,14 @@ function respond(status: number, headers?: HeadersInit): Response {
   return new Response(null, { status, headers });
 }
 
+function measureStartStep<T>(
+  timing: StartTiming | undefined,
+  step: StartTimingStep,
+  operation: () => Promise<T>,
+): Promise<T> {
+  return timing?.measure(step, operation) ?? operation();
+}
+
 export function createWebhookHandler(
   {
     secret,
@@ -165,6 +187,7 @@ export function createWebhookHandler(
     { userId, command }: MenuMessageEvent,
     deckId: DeckId,
     updateId: number,
+    timing?: StartTiming,
   ): Promise<Response> {
     if (command === HELP_COMMAND) {
       await sendMessage(userId, renderMenu(deckId, HELP));
@@ -179,14 +202,30 @@ export function createWebhookHandler(
       return respond(OK);
     }
 
-    const isFirstStart = await registerStart(userId, deckId, updateId)
-      .catch(() => undefined);
+    const isFirstStart = await measureStartStep(
+      timing,
+      REGISTER,
+      () => registerStart(userId, deckId, updateId),
+    ).catch(() => undefined);
     if (isFirstStart === undefined) return respond(SERVICE_UNAVAILABLE);
-    if (isFirstStart === null) return respond(OK);
-    const state = await tryReadMenuState(userId, deckId);
+    if (isFirstStart === null) {
+      timing?.setResult(SUPPRESSED);
+      return respond(OK);
+    }
+    timing?.setResult(isFirstStart ? FIRST : REPEAT);
+    const state = await measureStartStep(
+      timing,
+      MENU,
+      () => tryReadMenuState(userId, deckId),
+    );
     if (state === undefined) return respond(SERVICE_UNAVAILABLE);
     const screen = isFirstStart ? INTRO : MAIN;
-    await sendMessage(userId, renderMenu(deckId, screen, state));
+    const message = renderMenu(deckId, screen, state);
+    await measureStartStep(
+      timing,
+      TELEGRAM,
+      () => sendMessage(userId, message),
+    );
     return respond(OK);
   }
 
@@ -366,6 +405,11 @@ export function createWebhookHandler(
     const { method, headers } = request;
     if (method !== POST) return respond(METHOD_NOT_ALLOWED, ALLOW_POST_HEADERS);
 
+    const proxyReceivedAt = headers.get(DEV_PROXY_RECEIVED_AT_HEADER);
+    const edgeStartedAt = proxyReceivedAt === null
+      ? undefined
+      : readTimingTick();
+
     const requestSecret = encoder.encode(
       headers.get(WEBHOOK_SECRET_HEADER) ?? EMPTY_STRING,
     );
@@ -385,14 +429,30 @@ export function createWebhookHandler(
     if (!event) return respond(OK);
 
     const { userId, type } = event;
-    const deckId = await readAvailableDeck(userId).catch(() => undefined);
-    if (deckId === undefined) return respond(SERVICE_UNAVAILABLE);
+    const { message } = update;
+    const isMeasuredStart = edgeStartedAt !== undefined &&
+      type === MESSAGE_UPDATE_TYPE && event.command === START_COMMAND;
+    const timing = isMeasuredStart
+      ? createStartTiming(
+        proxyReceivedAt,
+        isRecord(message) ? message.date : undefined,
+        edgeStartedAt,
+      )
+      : undefined;
+    const finish = (response: Response) => timing?.attach(response) ?? response;
+    const deckId = await measureStartStep(
+      timing,
+      ACCESS,
+      () => readAvailableDeck(userId),
+    ).catch(() => undefined);
+    if (deckId === undefined) return finish(respond(SERVICE_UNAVAILABLE));
     try {
-      return type === MESSAGE_UPDATE_TYPE
-        ? await respondToMessage(event, deckId, updateId)
+      const response = type === MESSAGE_UPDATE_TYPE
+        ? await respondToMessage(event, deckId, updateId, timing)
         : await respondToCallback(event, deckId, updateId);
+      return finish(response);
     } catch {
-      return respond(BAD_GATEWAY);
+      return finish(respond(BAD_GATEWAY));
     }
   };
 }

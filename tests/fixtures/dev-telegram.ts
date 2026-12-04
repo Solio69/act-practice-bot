@@ -33,6 +33,42 @@ const unrelatedApiPath = "/rest/v1/users";
 const testTokenKey = "TELEGRAM_BOT_TOKEN";
 const testSecretKey = "TELEGRAM_WEBHOOK_SECRET";
 const previousSecret = "previous-webhook-secret";
+const timingRequestHeader = "x-act-dev-proxy-received-at";
+const timingReplyHeader = "x-act-dev-start-timing";
+const proxyStartedAt = 1_800_000_000_421;
+const proxyBody = "{}";
+const proxyUpstreamStatus = 200;
+const proxyContentType = "application/json";
+const proxyTimingSample = {
+  webhook_age_ms: 421,
+  edge_ms: 25,
+  access_ms: 3,
+  register_ms: 2,
+  menu_ms: 5,
+  telegram_ms: 10,
+  result: "first",
+};
+
+export const proxyTiming = {
+  requestHeader: timingRequestHeader,
+  replyHeader: timingReplyHeader,
+  proxyStartedAt,
+  proxyBody,
+  incomingMarker: "spoof-marker",
+  expectedMarker: String(proxyStartedAt),
+  target: "http://127.0.0.1:55321/functions/v1/telegram-webhook",
+  expectedMethod: POST,
+  status: proxyUpstreamStatus,
+  contentType: proxyContentType,
+  logPrefix: "DEV /start ",
+  sample: proxyTimingSample,
+  extraField: { ...proxyTimingSample, message: "not-for-diagnostics" },
+  forwardStarted: 10,
+  headersArrived: 24,
+  bodyRead: 42,
+  fullRoundtrip: 32,
+  writeFailure: new Error("terminal write failed"),
+};
 const envLineBreak = "\n";
 const tokenAssignment = `${testTokenKey}=${testBotToken}`;
 const newSecretAssignment = `${testSecretKey}=${testWebhookSecret}`;
@@ -93,6 +129,11 @@ export const terminalReadinessCases = [
 ];
 
 export const beforeCatalogCheck = [readyLine];
+export const startupTiming = {
+  startedAt: 13,
+  registrationConfirmedAt: 61,
+  output: ["DEV запуск до готовности 48 мс", readyLine],
+};
 export const beforeRegistration = { lines: [], reads: 0 };
 export const failedRegistration = new Error("webhook registration failed");
 

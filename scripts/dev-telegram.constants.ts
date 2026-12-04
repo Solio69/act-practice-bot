@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { CONTENT_TYPE_HEADER } from "../src/lib/http.ts";
+import { MILLISECONDS_PER_SECOND } from "../src/lib/time.constants.ts";
 import {
   type BotApiMethod,
   HELP_COMMAND,
@@ -79,7 +80,6 @@ export const TUNNEL_PROVISIONING_RESPONSE_PATTERN =
   /failed to (?:read quick-tunnel response|unmarshal quick tunnel|parse quick tunnel id)/iu;
 export const LAST_SERVER_ERROR_STATUS = 599;
 export const TUNNEL_RETRY_DELAYS_MS = [15_000, 30_000] as const;
-const MILLISECONDS_PER_SECOND = 1_000;
 export const TUNNEL_LOG_MESSAGES = [
   [/Requesting new quick Tunnel/iu, "Cloudflare запрашивает адрес туннеля."],
   [/Registered tunnel connection/iu, "Cloudflare подключил туннель."],
@@ -155,6 +155,7 @@ export const DEV_TERMINAL_STYLE = {
   RESET: "\x1b[0m",
   DUMB_TERM: "dumb",
 } as const;
+export const DEV_START_TIMING_LOG_PREFIX = `DEV ${START_COMMAND}`;
 export const PROCESS_EVENT = {
   abort: "abort",
   close: "close",
@@ -213,5 +214,7 @@ export const DEV_RUNNER_COPY = {
     `🚀 Бот @${DEV_BOT_USERNAME} готов. Отправь ему ${START_COMMAND} в Telegram.`,
   catalogEmpty: "⚠️ Карты ещё не загружены",
   catalogUnavailable: "⚠️ Не удалось проверить каталог карт",
+  startupDuration: (milliseconds: number) =>
+    `DEV запуск до готовности ${milliseconds} мс`,
   startFailed: "Ошибка локального запуска DEV-бота.",
 };

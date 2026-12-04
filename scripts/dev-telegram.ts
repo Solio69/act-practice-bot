@@ -25,7 +25,19 @@ import {
   TELEGRAM_ENV,
   WEBHOOK_SECRET_HEADER,
 } from "../src/telegram/protocol.ts";
-import { registerAndReportDevReadiness } from "./dev-readiness.ts";
+import {
+  DEV_PROXY_RECEIVED_AT_HEADER,
+  DEV_START_TIMING_HEADER,
+} from "../src/telegram/start-timing.constants.ts";
+import {
+  readElapsedMilliseconds,
+  readStartTiming,
+  readTimingTick,
+} from "../src/telegram/start-timing.ts";
+import {
+  registerAndReportDevReadiness,
+  writeDevTiming,
+} from "./dev-readiness.ts";
 import {
   ABORT_LISTENER_OPTIONS,
   BASE64URL,
@@ -35,6 +47,7 @@ import {
   DEV_BOT_USERNAME,
   DEV_COMMAND_MENU,
   DEV_RUNNER_COPY,
+  DEV_START_TIMING_LOG_PREFIX,
   DNS_ERROR_CODES,
   EDGE_RUNTIME_ARGS,
   EDGE_RUNTIME_NAME,
@@ -72,7 +85,10 @@ import {
   WEBHOOK_SECRET_ENV_LINE,
   WEBHOOK_SECRET_PATTERN,
 } from "./dev-telegram.constants.ts";
-import { resolveLocalSupabaseBinary } from "./local-supabase.ts";
+import {
+  createLoopbackTransport,
+  resolveLocalSupabaseBinary,
+} from "./local-supabase.ts";
 import { QuickTunnelError, startQuickTunnel } from "./quick-tunnel.ts";
 
 const { POST } = HTTP_METHOD;
@@ -119,6 +135,7 @@ interface RouteProbeOptions {
   timeoutMs?: number;
   intervalMs?: number;
   isPublic?: boolean;
+  request?: typeof fetch;
 }
 
 function requestSignal(signal: AbortSignal): AbortSignal {
@@ -307,8 +324,60 @@ async function stopChild(
   if (!await waitForExit()) child.kill(FORCE_STOP_SIGNAL);
 }
 
-function listenProxy(signal: AbortSignal) {
-  const proxy = createServer(async (request, response) => {
+interface DevWebhookForwardingOptions {
+  headers: Headers;
+  receivedAt: number | undefined;
+  signal: AbortSignal;
+  request: typeof fetch;
+  now?: () => number;
+}
+
+export async function forwardDevWebhook(
+  payload: Uint8Array<ArrayBuffer>,
+  {
+    headers,
+    receivedAt,
+    signal,
+    request,
+    now,
+  }: DevWebhookForwardingOptions,
+) {
+  if (receivedAt === undefined) headers.delete(DEV_PROXY_RECEIVED_AT_HEADER);
+  else headers.set(DEV_PROXY_RECEIVED_AT_HEADER, String(receivedAt));
+
+  const startedAt = readTimingTick(now);
+  const upstream = await request(EDGE_URL, {
+    method: POST,
+    headers,
+    body: payload,
+    redirect: REJECT_REDIRECTS,
+    signal: requestSignal(signal),
+  });
+  const { headers: upstreamHeaders, status } = upstream;
+  const contentType = upstreamHeaders.get(CONTENT_TYPE_HEADER);
+  const body = Buffer.from(await upstream.arrayBuffer());
+  const roundtrip = readElapsedMilliseconds(startedAt, now);
+  const timing = readStartTiming(upstreamHeaders.get(DEV_START_TIMING_HEADER));
+  const timingLine = timing && roundtrip !== undefined
+    ? `${DEV_START_TIMING_LOG_PREFIX} ${
+      JSON.stringify({
+        http_status: status,
+        edge_roundtrip_ms: roundtrip,
+        ...timing,
+      })
+    }`
+    : undefined;
+  return { status, contentType, body, timingLine };
+}
+
+export function createDevWebhookProxy(
+  signal: AbortSignal,
+  localRequest: typeof fetch,
+  writeLine?: (message: string) => void,
+) {
+  return createServer(async (request, response) => {
+    const receivedAt = readTimingTick(Date.now);
+    let timingLine: string | undefined;
     try {
       const headers = getProxyHeaders(request);
       if (!headers) {
@@ -327,23 +396,24 @@ function listenProxy(signal: AbortSignal) {
         chunks.push(chunk);
       }
 
-      const upstream = await fetch(EDGE_URL, {
-        method: POST,
-        headers,
-        body: Buffer.concat(chunks, totalBytes),
-        redirect: REJECT_REDIRECTS,
-        signal: requestSignal(signal),
-      });
-      const { headers: upstreamHeaders, status } = upstream;
-      const payload = Buffer.from(await upstream.arrayBuffer());
-      const contentType = upstreamHeaders.get(CONTENT_TYPE_HEADER);
+      const forwarded = await forwardDevWebhook(
+        Buffer.concat(chunks, totalBytes),
+        { headers, receivedAt, signal, request: localRequest },
+      );
+      const { status, contentType, body } = forwarded;
       if (contentType) response.setHeader(CONTENT_TYPE_HEADER, contentType);
-      response.writeHead(status).end(payload);
+      response.writeHead(status).end(body);
+      timingLine = forwarded.timingLine;
     } catch {
       response.writeHead(BAD_GATEWAY).end();
+      return;
     }
+    if (timingLine) writeDevTiming(timingLine, writeLine);
   });
+}
 
+function listenProxy(signal: AbortSignal, localRequest: typeof fetch) {
+  const proxy = createDevWebhookProxy(signal, localRequest);
   const listening = new Promise<void>((ready, fail) => {
     proxy.once(
       errorEvent,
@@ -364,6 +434,7 @@ async function waitForRoute(
     timeoutMs = STARTUP_TIMEOUT_MS,
     intervalMs = LOCAL_PROBE_INTERVAL_MS,
     isPublic = false,
+    request = fetch,
   }: RouteProbeOptions = {},
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -372,7 +443,7 @@ async function waitForRoute(
   let isDnsError = false;
   while (Date.now() < deadline) {
     signal.throwIfAborted();
-    const response = await fetch(url, {
+    const response = await request(url, {
       method: POST,
       headers: { ...JSON_HEADERS, ...headers },
       body: EMPTY_WEBHOOK_UPDATE,
@@ -405,6 +476,7 @@ async function startSupabase(
   signal: AbortSignal,
   stopped: Promise<void>,
   secret: string,
+  request: typeof fetch,
 ): Promise<void> {
   const supabase = resolveLocalSupabaseBinary();
 
@@ -419,11 +491,22 @@ async function startSupabase(
 
   console.log(startingEdge);
   start(EDGE_RUNTIME_NAME, supabase, EDGE_RUNTIME_ARGS, true);
-  await waitForRoute(EDGE_URL, UNAUTHORIZED, edgeUnavailable, signal);
+  await waitForRoute(EDGE_URL, UNAUTHORIZED, edgeUnavailable, signal, {
+    request,
+  });
   await waitForRoute(EDGE_URL, BAD_REQUEST, edgeSecretRejected, signal, {
+    request,
     headers: { [WEBHOOK_SECRET_HEADER]: secret },
   });
-  await waitForRoute(PROXY_WEBHOOK_URL, UNAUTHORIZED, proxyUnavailable, signal);
+  await waitForRoute(
+    PROXY_WEBHOOK_URL,
+    UNAUTHORIZED,
+    proxyUnavailable,
+    signal,
+    {
+      request,
+    },
+  );
 }
 
 async function openPublicWebhook(
@@ -451,6 +534,7 @@ async function openPublicWebhook(
 }
 
 async function main(): Promise<void> {
+  const startedAt = readTimingTick();
   const shutdown = new AbortController();
   const { signal } = shutdown;
   const stopped = new Promise<void>((ready) =>
@@ -460,6 +544,8 @@ async function main(): Promise<void> {
   let isInterrupted = false;
   let isInteractiveInterrupt = false;
   let proxy: Server | undefined;
+  let closeLoopbackTransport: (() => void) | undefined;
+
   function interrupt(name: NodeJS.Signals) {
     isInterrupted = true;
     isInteractiveInterrupt = INTERACTIVE_SHUTDOWN_SIGNALS.includes(name);
@@ -474,18 +560,21 @@ async function main(): Promise<void> {
 
   for (const name of SHUTDOWN_SIGNALS) process.on(name, interrupt);
   try {
-    const { proxy: localProxy, listening } = listenProxy(signal);
+    const { request: localRequest, close } = createLoopbackTransport();
+    closeLoopbackTransport = close;
+    const { proxy: localProxy, listening } = listenProxy(signal, localRequest);
     proxy = localProxy;
     await listening;
     signal.throwIfAborted();
     const { token, secret, cloudflared } = await readSettings();
     await verifyDevBot(token, signal);
 
-    await startSupabase(start, signal, stopped, secret);
+    await startSupabase(start, signal, stopped, secret, localRequest);
     const publicUrl = await openPublicWebhook(start, cloudflared, shutdown);
     await registerAndReportDevReadiness(
       () => registerWebhook(token, publicUrl, secret, signal),
       signal,
+      { startedAt },
     );
     await stopped;
     signal.throwIfAborted();
@@ -501,6 +590,7 @@ async function main(): Promise<void> {
     process.exitCode = FAILURE_EXIT_CODE;
   } finally {
     shutdown.abort();
+    closeLoopbackTransport?.();
     if (proxy?.listening) {
       proxy.close();
       proxy.closeAllConnections();

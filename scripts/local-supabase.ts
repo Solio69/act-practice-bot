@@ -76,21 +76,26 @@ function createLoopbackHttpClient(): Deno.HttpClient {
   }
 }
 
-export async function withLocalSupabase<T>(
-  execute: (connection: LocalSupabaseConnection) => Promise<T>,
-  signal?: AbortSignal,
-): Promise<T> {
-  const { apiUrl, key } = await readLocalSupabaseStatus(signal);
+export function createLoopbackTransport() {
   const client = createLoopbackHttpClient();
   const request: typeof fetch = (target, options) => {
     const localOptions = { ...options, client };
     return fetch(target, localOptions);
   };
 
+  return { request, close: () => client.close() };
+}
+
+export async function withLocalSupabase<T>(
+  execute: (connection: LocalSupabaseConnection) => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  const { apiUrl, key } = await readLocalSupabaseStatus(signal);
+  const { request, close } = createLoopbackTransport();
   try {
     return await execute({ apiUrl, key, request });
   } finally {
-    client.close();
+    close();
   }
 }
 

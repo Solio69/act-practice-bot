@@ -31,6 +31,7 @@ import {
   databaseUnavailable,
   deckAccessCases,
   dependencyCalls,
+  devStartTiming,
   drawCases,
   emptyUpdate,
   firstEditUnavailable,
@@ -447,6 +448,97 @@ Deno.test("первый, повторный и доставленный зано
     testResetEntry,
     testResetEntry,
   ]);
+});
+
+const {
+  requestHeader: timingRequestHeader,
+  responseHeader: timingResponseHeader,
+  proxyReceivedAt,
+  first: timedFirst,
+  repeat: timedRepeat,
+  firstResult,
+  repeatResult,
+  suppressedResult,
+  expectedAge,
+  invalidSecret,
+  measuredFields,
+  unavailableAfterAccess,
+} = devStartTiming;
+
+function postWithTiming(update: unknown, secret?: string): Request {
+  const request = post(update, secret);
+  request.headers.set(timingRequestHeader, proxyReceivedAt);
+  return request;
+}
+
+function readTimingResponse(response: Response) {
+  const value = response.headers.get(timingResponseHeader);
+  assert.ok(value);
+  return JSON.parse(value);
+}
+
+Deno.test("DEV /start передаёт возраст события и этапы первого и повторного входа", async () => {
+  const { handle } = setup();
+  const firstTiming = readTimingResponse(
+    await handle(postWithTiming(timedFirst)),
+  );
+  const repeatTiming = readTimingResponse(
+    await handle(postWithTiming(timedRepeat)),
+  );
+  assert.equal(firstTiming.result, firstResult);
+  assert.equal(repeatTiming.result, repeatResult);
+  for (const timing of [firstTiming, repeatTiming]) {
+    assert.equal(timing.webhook_age_ms, expectedAge);
+    assert.equal(Object.keys(timing).length, measuredFields.length + 2);
+    for (const key of measuredFields) {
+      assert.ok(Number.isSafeInteger(timing[key]) && timing[key] >= 0, key);
+    }
+  }
+});
+
+Deno.test("DEV /start с отказом чтения или отправки сохраняет фактически пройденные этапы", async () => {
+  const failedAccess = await setup(deckAccessCases.readFailure).handle(
+    postWithTiming(timedFirst),
+  );
+  assert.equal(failedAccess.status, serviceUnavailable);
+  const accessTiming = readTimingResponse(failedAccess);
+  assert.equal(accessTiming.result, null);
+  assert.ok(Number.isSafeInteger(accessTiming.access_ms));
+  for (const key of unavailableAfterAccess) {
+    assert.equal(accessTiming[key], null);
+  }
+
+  const failedTelegram = await setup(sendUnavailable).handle(
+    postWithTiming(timedFirst),
+  );
+  assert.equal(failedTelegram.status, badGateway);
+  const telegramTiming = readTimingResponse(failedTelegram);
+  assert.equal(telegramTiming.result, firstResult);
+  assert.ok(Number.isSafeInteger(telegramTiming.telegram_ms));
+
+  const skipped = await setup(deckAccessCases.suppressedStart).handle(
+    postWithTiming(start),
+  );
+  assert.equal(skipped.status, ok);
+  const skippedTiming = readTimingResponse(skipped);
+  assert.equal(skippedTiming.result, suppressedResult);
+  assert.equal(skippedTiming.webhook_age_ms, null);
+  assert.equal(skippedTiming.menu_ms, null);
+  assert.equal(skippedTiming.telegram_ms, null);
+});
+
+Deno.test("обычный webhook, неподтверждённый запрос и /help сохраняют HTTP-контракт без DEV замеров", async () => {
+  const { handle } = setup();
+  for (
+    const request of [
+      post(timedFirst),
+      postWithTiming(timedFirst, invalidSecret),
+      postWithTiming(help),
+    ]
+  ) {
+    const response = await handle(request);
+    assert.equal(response.headers.get(timingResponseHeader), null);
+  }
 });
 
 Deno.test("настройка доступа открывает оригинал двум аккаунтам, а третий получает тестовую колоду", async () => {

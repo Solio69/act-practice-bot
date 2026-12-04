@@ -44,6 +44,36 @@ export const start = {
   message: { text: startCommand, ...privateContext },
 };
 export const repeatedStart = { ...start, update_id: secondUpdateId };
+
+const telegramSentAtSeconds = 1_800_000_000;
+const proxyReceivedAt = "1800000000421";
+const devTimingHeader = "x-act-dev-proxy-received-at";
+export const devStartTiming = {
+  requestHeader: devTimingHeader,
+  responseHeader: "x-act-dev-start-timing",
+  proxyReceivedAt,
+  first: {
+    ...start,
+    message: { ...start.message, date: telegramSentAtSeconds },
+  },
+  repeat: {
+    ...repeatedStart,
+    message: { ...repeatedStart.message, date: telegramSentAtSeconds },
+  },
+  expectedAge: 421,
+  firstResult: "first",
+  repeatResult: "repeat",
+  suppressedResult: "suppressed",
+  invalidSecret: "synthetic-invalid-token",
+  measuredFields: [
+    "edge_ms",
+    "access_ms",
+    "register_ms",
+    "menu_ms",
+    "telegram_ms",
+  ],
+  unavailableAfterAccess: ["register_ms", "menu_ms", "telegram_ms"],
+};
 export const help = {
   update_id: 5,
   message: { text: helpCommand, ...privateContext },
