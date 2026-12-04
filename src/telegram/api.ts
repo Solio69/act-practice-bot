@@ -14,7 +14,6 @@ import { BOT_API_ACTION_TIMEOUT_MS, TELEGRAM_COPY } from "./constants.ts";
 import {
   BOT_API_CARD_PHOTO_NAME,
   BOT_API_METHOD,
-  BOT_API_PHOTO_CAPTION_ABOVE_MEDIA,
   BOT_API_PHOTO_FIELD,
   type BotApiMethod,
 } from "./protocol.ts";
@@ -23,8 +22,7 @@ const { POST } = HTTP_METHOD;
 const { BAD_REQUEST } = HTTP_STATUS;
 const { ANSWER_CALLBACK_QUERY, EDIT_MESSAGE_TEXT, SEND_MESSAGE, SEND_PHOTO } =
   BOT_API_METHOD;
-const { CHAT_ID, PHOTO, CAPTION, SHOW_CAPTION_ABOVE_MEDIA, REPLY_MARKUP } =
-  BOT_API_PHOTO_FIELD;
+const { CHAT_ID, PHOTO, REPLY_MARKUP } = BOT_API_PHOTO_FIELD;
 const { requestRejected } = TELEGRAM_COPY;
 
 type BotApiPayload = Record<string, unknown> | FormData;
@@ -82,13 +80,11 @@ export function createTelegramBotApi(token: string) {
     },
     async sendCardPhoto(
       chatId: number,
-      { photo, caption, replyMarkup }: CardPhoto,
+      { photo, replyMarkup }: CardPhoto,
     ) {
       const form = new FormData();
       form.set(CHAT_ID, String(chatId));
       form.set(PHOTO, photo, BOT_API_CARD_PHOTO_NAME);
-      form.set(CAPTION, caption);
-      form.set(SHOW_CAPTION_ABOVE_MEDIA, BOT_API_PHOTO_CAPTION_ABOVE_MEDIA);
       form.set(REPLY_MARKUP, JSON.stringify(replyMarkup));
       await request(SEND_PHOTO, form);
     },

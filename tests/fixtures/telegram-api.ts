@@ -37,8 +37,11 @@ const photoUrl = `${testBotApiUrl}${sendPhotoMethod}`;
 const { initial } = cardPngSamples;
 const { bytes, photo } = initial;
 const photoFileName = "card.png";
-const photoCaption = "Сделай паузу";
-const showAboveMedia = "true";
+const photoFieldName = "photo";
+const photoFormFields = {
+  chat_id: String(chatId),
+  reply_markup: JSON.stringify(returnToMainMarkup),
+};
 const photoRejectionDescription = `Failed to send photo through ${photoUrl}`;
 
 export const editRequest = {
@@ -67,16 +70,11 @@ export const sendPhotoRequest = {
   chatId,
   message: {
     photo,
-    caption: photoCaption,
     replyMarkup: returnToMainMarkup,
   },
   url: photoUrl,
-  formFields: {
-    chat_id: String(chatId),
-    caption: photoCaption,
-    reply_markup: JSON.stringify(returnToMainMarkup),
-    show_caption_above_media: showAboveMedia,
-  },
+  formFields: photoFormFields,
+  fieldNames: [photoFieldName, ...Object.keys(photoFormFields)].sort(),
   fileName: photoFileName,
   fileType: cardPngMimeType,
   fileBytes: bytes,

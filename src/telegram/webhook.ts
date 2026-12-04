@@ -297,13 +297,15 @@ export function createWebhookHandler(
       const { deck_id: cardDeck, category, storage_path: path } = card;
       if (cardDeck !== deckId) return respond(SERVICE_UNAVAILABLE);
       const photo = await readCardImage(path);
-      const isRestartAvailable = exhaustedCategory === category;
+      const restartableCategory = exhaustedCategory === category
+        ? category
+        : null;
       return await deliverCardResponse(
         canDeliver,
         () =>
           sendCardPhoto(
             userId,
-            renderCardPhoto(deckId, category, photo, isRestartAvailable),
+            renderCardPhoto(photo, restartableCategory),
           ),
       );
     });

@@ -58,5 +58,5 @@ Spec Kit. Перед правкой кода прочитай [конститу�
 `fix: 001-example-feature`. Pull request и выпуск выполняет пользователь.
 
 <!-- SPECKIT START -->
-Текущий план фичи [Диагностика задержки ответа](specs/014-start-latency/plan.md).
+Текущий план фичи [Карта без подписи](specs/015-card-without-caption/plan.md).
 <!-- SPECKIT END -->

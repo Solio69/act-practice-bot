@@ -367,11 +367,6 @@ const deckDrawCases = [
     from,
     config: {},
     ids: { openness: "O01", awareness: "M02", engagement: "V03" },
-    captions: {
-      openness: "Любопытство",
-      awareness: "Замечание",
-      engagement: "Участие",
-    },
   },
   {
     deckId: originalDeckId,
@@ -379,11 +374,6 @@ const deckDrawCases = [
     from: ownerSender,
     config: originalDeckConfigured,
     ids: { openness: "Y01", awareness: "B02", engagement: "R03" },
-    captions: {
-      openness: "Открытость",
-      awareness: "Осознанность",
-      engagement: "Вовлечённость",
-    },
   },
 ] as const;
 const { initial, revised } = cardPngSamples;
@@ -394,7 +384,7 @@ const pngByCategory = {
 };
 const { replyMarkup: cardReplyMarkup } = menuReplies.testHelpMenu;
 export const drawCases = deckDrawCases.flatMap((deck, deckIndex) => {
-  const { deckId, chat, from, config, ids, captions } = deck;
+  const { deckId, chat, from, config, ids } = deck;
   const { id: userId } = from;
   return drawButtons.map(({ action, filter, category }, index) => {
     const id = ids[category];
@@ -414,7 +404,6 @@ export const drawCases = deckDrawCases.flatMap((deck, deckIndex) => {
       photo: {
         chatId: userId,
         photo,
-        caption: captions[category],
         replyMarkup: cardReplyMarkup,
       },
     };
@@ -566,6 +555,7 @@ const restartKeyboard = {
 };
 const restartMenuExpectations = [
   {
+    categoryName: "Любопытство",
     counts: { openness: 0, awareness: 7, engagement: 8 },
     confirmation: "В ней снова 8 карт.",
     totalLabel: "🎲 Случайная карта · 23",
@@ -573,6 +563,7 @@ const restartMenuExpectations = [
     menu: menuReplies.testMainMenu,
   },
   {
+    categoryName: "Открытость",
     counts: { openness: 0, awareness: 18, engagement: 15 },
     confirmation: "В ней снова 21 карта.",
     totalLabel: "🎲 Случайная карта · 54",
@@ -589,14 +580,19 @@ export const categoryRestartCases = deckDrawCases.map(({ deckId }, index) => {
   const { userId } = draw;
   const { category, storage_path: path } = card;
   const { callback_query: selectedCallback } = update;
-  const { caption } = photo;
-  const { counts, confirmation, totalLabel, awarenessLabel, menu } =
-    restartMenuExpectations[index];
+  const {
+    categoryName,
+    counts,
+    confirmation,
+    totalLabel,
+    awarenessLabel,
+    menu,
+  } = restartMenuExpectations[index];
   const { replyMarkup: { inline_keyboard: [, categoryButtons] } } = menu;
   const [opennessButton, awarenessButton, engagementButton] = categoryButtons;
   const updateId = restartUpdateId + index;
   const size = initialRemaining[deckId].openness;
-  const notice = `Все карты категории «${caption}» получены.`;
+  const notice = `Все карты категории «${categoryName}» получены.`;
   return {
     title: `последняя карта категории и нулевой выбор в колоде ${deckId}`,
     restartTitle:
@@ -618,9 +614,9 @@ export const categoryRestartCases = deckDrawCases.map(({ deckId }, index) => {
     path,
     cardPhoto: {
       ...photo,
-      caption: `${caption}\n\n${notice}`,
       replyMarkup: restartKeyboard,
     },
+    finalPool: { config: { ...config, issuedCard: card }, photo },
     notice: { chatId: userId, text: notice, replyMarkup: restartKeyboard },
     restart: {
       update_id: updateId,
@@ -633,7 +629,7 @@ export const categoryRestartCases = deckDrawCases.map(({ deckId }, index) => {
     request: { userId, deckId, updateId, category },
     confirmed: {
       chatId: userId,
-      text: `Категория «${caption}» начата заново.\n${confirmation}`,
+      text: `Категория «${categoryName}» начата заново.\n${confirmation}`,
       replyMarkup: cardReplyMarkup,
     },
     menu: {

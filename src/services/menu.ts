@@ -87,7 +87,6 @@ export interface MenuMessage {
 
 export interface CardPhoto {
   photo: Blob;
-  caption: string;
   replyMarkup: MenuMessage["replyMarkup"];
 }
 
@@ -182,22 +181,15 @@ const renderRestartKeyboard = (category: CardCategory): MenuButton[][] => [
   ...renderBackKeyboard(),
 ];
 
-function createCategoryRestartOffer(
-  name: string,
-  category: CardCategory,
-): MenuMessage {
-  return {
-    text: categoryExhausted(name),
-    replyMarkup: { inline_keyboard: renderRestartKeyboard(category) },
-  };
-}
-
 export function renderCategoryRestartOffer(
   deckId: DeckId,
   category: CardCategory,
 ): MenuMessage {
   const name = getCategoryName(deckId, category);
-  return createCategoryRestartOffer(name, category);
+  return {
+    text: categoryExhausted(name),
+    replyMarkup: { inline_keyboard: renderRestartKeyboard(category) },
+  };
 }
 
 export function renderCategoryRestartResult(
@@ -217,22 +209,13 @@ export function renderCategoryRestartResult(
 }
 
 export function renderCardPhoto(
-  deckId: DeckId,
-  category: CardCategory,
   photo: Blob,
-  isRestartAvailable = false,
+  restartableCategory: CardCategory | null,
 ): CardPhoto {
-  const name = getCategoryName(deckId, category);
-  if (!isRestartAvailable) {
-    return {
-      photo,
-      caption: name,
-      replyMarkup: { inline_keyboard: renderBackKeyboard() },
-    };
-  }
-
-  const { text, replyMarkup } = createCategoryRestartOffer(name, category);
-  return { photo, caption: `${name}${paragraphBreak}${text}`, replyMarkup };
+  const keyboard = restartableCategory === null
+    ? renderBackKeyboard()
+    : renderRestartKeyboard(restartableCategory);
+  return { photo, replyMarkup: { inline_keyboard: keyboard } };
 }
 
 export function renderMenu(

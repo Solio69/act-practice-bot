@@ -73,9 +73,17 @@ Deno.test("бот заменяет текст и кнопки сообщения
   );
 });
 
-Deno.test("бот отправляет PNG с подписью над фотографией и кнопкой меню", async () => {
-  const { chatId, message, url, formFields, fileName, fileType, fileBytes } =
-    sendPhotoRequest;
+Deno.test("бот отправляет PNG без подписи и с кнопкой меню в multipart", async () => {
+  const {
+    chatId,
+    message,
+    url,
+    formFields,
+    fieldNames,
+    fileName,
+    fileType,
+    fileBytes,
+  } = sendPhotoRequest;
   const { sendCardPhoto } = createTelegramBotApi(testBotToken);
   const init = await captureBotApiRequest(
     sendPhotoRequest,
@@ -85,6 +93,7 @@ Deno.test("бот отправляет PNG с подписью над фотог
   assert.ok(body instanceof FormData);
   assert.equal(headers, undefined);
   const multipart = await new Request(url, init).formData();
+  assert.deepEqual([...multipart.keys()].sort(), fieldNames);
   const { photo, ...fields } = Object.fromEntries(multipart);
   assert.deepEqual(fields, formFields);
   assert.ok(photo instanceof File);

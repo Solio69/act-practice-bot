@@ -885,6 +885,7 @@ for (const restartCase of categoryRestartCases) {
       path,
       cardPhoto,
       notice,
+      finalPool,
     } = restartCase;
     const last = setup(drawConfig);
     assert.equal((await last.handle(post(randomUpdate))).status, ok);
@@ -897,8 +898,14 @@ for (const restartCase of categoryRestartCases) {
     const empty = setup({ ...drawConfig, ...emptyDraw });
     assert.equal((await empty.handle(post(selectedUpdate))).status, ok);
     assert.deepEqual(empty.messages, [notice]);
+    assert.deepEqual(empty.photos, []);
     assert.deepEqual(empty.imageReads, []);
     assert.deepEqual(empty.categoryRestarts, []);
+
+    const reopened = setup(finalPool.config);
+    assert.equal((await reopened.handle(post(selectedUpdate))).status, ok);
+    assert.deepEqual(reopened.photos, [finalPool.photo]);
+    assert.deepEqual(reopened.messages, []);
 
     const fullyEmpty = setup(emptyDraw);
     assert.equal((await fullyEmpty.handle(post(selectedUpdate))).status, ok);
@@ -982,9 +989,15 @@ for (
   } of activeCardCases
 ) {
   Deno.test(title, async () => {
-    const { handle, draws, activeCardReads, photos, imageReads, edits } = setup(
-      config,
-    );
+    const {
+      handle,
+      draws,
+      activeCardReads,
+      photos,
+      imageReads,
+      messages,
+      edits,
+    } = setup(config);
     assert.equal((await handle(post(first.update))).status, ok);
     assert.equal((await handle(post(show))).status, ok);
     assert.equal((await handle(post(showBeforeNextDraw))).status, ok);
@@ -1017,6 +1030,7 @@ for (
       nextPath,
       nextPath,
     ]);
+    assert.deepEqual(messages, []);
     assert.deepEqual(edits, []);
   });
 }
