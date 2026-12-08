@@ -1079,6 +1079,30 @@ export const resetProgressCases = activeCardCases.map((activeCase, index) => {
 });
 
 const freshStartUpdateId = 70;
+export const resetFavoriteCases = resetProgressCases.map(
+  ({ config, confirm, confirmed }, index) => {
+    const { config: viewConfig, open, label, empty } = favoritePageCases[index];
+    return {
+      title:
+        `сброс сохраняет меню при отмене и очищает избранное колоды ${viewConfig.favoriteDeck.deckId}`,
+      config: {
+        ...config,
+        favorites: viewConfig.favorites,
+        favoriteDeck: viewConfig.favoriteDeck,
+      },
+      cancel: {
+        ...confirm,
+        callback_query: { ...confirm.callback_query, data: cancel },
+      },
+      cancelText: resetEdits.cancelled.text,
+      confirm,
+      confirmed,
+      open,
+      label,
+      empty,
+    };
+  },
+);
 export const freshStartAfterReset = { ...start, update_id: freshStartUpdateId };
 export const freshTestIntro = { chatId, ...testOnboarding };
 

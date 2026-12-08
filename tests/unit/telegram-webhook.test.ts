@@ -70,6 +70,7 @@ import {
   resetEntries,
   resetEpoch,
   resetEpochPrompt,
+  resetFavoriteCases,
   resetProgressCases,
   resetProgressFailures,
   resetUpdates,
@@ -444,6 +445,7 @@ function setup(
       currentResetEpoch = resetEpoch;
       currentActiveCard = null;
       currentRemaining = initialRemaining[deckId];
+      if (isFavoriteDeck(userId, deckId)) savedEntries.clear();
       firstUpdates.delete(userId);
       return Promise.resolve(currentRemaining);
     },
@@ -1185,6 +1187,33 @@ Deno.test("сброс игнорирует подтверждение из др�
   assert.deepEqual(messages, []);
   assert.deepEqual(edits, []);
 });
+
+for (const scenario of resetFavoriteCases) {
+  Deno.test(scenario.title, async () => {
+    const {
+      config,
+      cancel,
+      cancelText,
+      confirm,
+      confirmed,
+      open,
+      label,
+      empty,
+    } = scenario;
+    const { handle, edits, photos, messages, progressResets } = setup(config);
+    assert.equal((await handle(post(cancel))).status, ok);
+    assert.deepEqual(progressResets, []);
+    const [cancelled] = edits;
+    assert.equal(cancelled.text, cancelText);
+    assert.equal(cancelled.replyMarkup.inline_keyboard.at(-1)?.[0].text, label);
+    assert.equal((await handle(post(confirm))).status, ok);
+    assert.equal((await handle(post(open))).status, ok);
+    assert.deepEqual(edits.slice(1), [confirmed]);
+    assert.deepEqual(messages, [empty]);
+    assert.deepEqual(photos, []);
+    assert.equal(progressResets.length, 1);
+  });
+}
 
 for (const resetCase of resetProgressCases) {
   const { title, photoTitle, config, draw, active, confirm, confirmed, photo } =
