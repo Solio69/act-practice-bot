@@ -1,6 +1,7 @@
 import { createMenuState } from "../../../src/lib/supabase/admin.ts";
 import { SUPABASE_ENV } from "../../../src/lib/supabase/constants.ts";
 import { createCardIssuanceState } from "../../../src/lib/supabase/queries/card-issuance.ts";
+import { createFavoriteState } from "../../../src/lib/supabase/queries/favorites.ts";
 import { createTelegramBotApi } from "../../../src/telegram/api.ts";
 import { TELEGRAM_COPY } from "../../../src/telegram/constants.ts";
 import { TELEGRAM_ENV } from "../../../src/telegram/protocol.ts";
@@ -35,8 +36,17 @@ const {
   supabaseUrl,
   supabaseKey,
 );
-const { sendMessage, editMessage, answerCallback, sendCardPhoto } =
-  createTelegramBotApi(requiredEnv(BOT_TOKEN));
+const { readFavorite, setFavorite } = createFavoriteState(
+  supabaseUrl,
+  supabaseKey,
+);
+const {
+  sendMessage,
+  editMessage,
+  editCardKeyboard,
+  answerCallback,
+  sendCardPhoto,
+} = createTelegramBotApi(requiredEnv(BOT_TOKEN));
 
 Deno.serve(createWebhookHandler({
   secret: requiredEnv(WEBHOOK_SECRET),
@@ -50,7 +60,10 @@ Deno.serve(createWebhookHandler({
   drawCard,
   restartCategory,
   readCardImage,
+  readFavorite,
+  setFavorite,
   sendCardPhoto,
+  editCardKeyboard,
   sendMessage,
   editMessage,
   answerCallback,

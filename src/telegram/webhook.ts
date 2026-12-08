@@ -2,6 +2,11 @@ import { timingSafeEqual } from "node:crypto";
 
 import { ALLOW_POST_HEADERS, HTTP_METHOD, HTTP_STATUS } from "../lib/http.ts";
 import { isRecord, isSafeInteger } from "../lib/validation.ts";
+import { readFavoriteAction } from "../services/favorites.ts";
+import {
+  FAVORITE_COPY,
+  FAVORITE_KEYBOARD_EDIT_ATTEMPTS,
+} from "../services/favorites.constants.ts";
 import {
   MENU_CALLBACK,
   MENU_COPY,
@@ -13,6 +18,7 @@ import {
   readCategoryRestart,
   readDrawCategory,
   readResetAction,
+  renderCardKeyboard,
   renderCardPhoto,
   renderCategoryRestartOffer,
   renderCategoryRestartResult,
@@ -29,6 +35,10 @@ import type {
   CardRemaining,
 } from "../types/card-catalog.ts";
 import type { DeckId } from "../types/deck.ts";
+import type {
+  FavoriteCardChange,
+  FavoriteCardScope,
+} from "../types/favorite-card.ts";
 import { EMPTY_STRING, TELEGRAM_COPY } from "./constants.ts";
 import {
   CALLBACK_QUERY_UPDATE_TYPE,
@@ -64,6 +74,7 @@ const { ACTIVE_CARD, BACK, RESET_CONFIRM } = MENU_CALLBACK;
 const { resetPrompt } = MENU_COPY;
 const { INTRO, MAIN, HELP } = MENU_SCREEN;
 const { staleReset } = TELEGRAM_COPY;
+const { added, removed } = FAVORITE_COPY;
 const { ACCESS, REGISTER, MENU, TELEGRAM } = START_TIMING_STEP;
 const { FIRST, REPEAT, SUPPRESSED } = START_TIMING_RESULT;
 const encoder = new TextEncoder();
@@ -78,6 +89,7 @@ type MenuCallbackEvent = Extract<
   { type: typeof CALLBACK_QUERY_UPDATE_TYPE }
 >;
 type ResetAction = NonNullable<ReturnType<typeof readResetAction>>;
+type FavoriteAction = NonNullable<ReturnType<typeof readFavoriteAction>>;
 
 interface CardResponse extends CardDrawResult {
   canDeliver: () => Promise<boolean>;
@@ -122,7 +134,14 @@ export interface WebhookDependencies {
     category: CardCategory,
   ) => Promise<number | null>;
   readCardImage: (path: string) => Promise<Blob>;
+  readFavorite: (scope: FavoriteCardScope) => Promise<boolean | null>;
+  setFavorite: (change: FavoriteCardChange) => Promise<boolean | null>;
   sendCardPhoto: (chatId: number, photo: CardPhoto) => Promise<void>;
+  editCardKeyboard: (
+    chatId: number,
+    messageId: number,
+    replyMarkup: CardPhoto["replyMarkup"],
+  ) => Promise<void>;
   sendMessage: (chatId: number, message: MenuMessage) => Promise<void>;
   editMessage: (
     chatId: number,
@@ -157,7 +176,10 @@ export function createWebhookHandler(
     drawCard,
     restartCategory,
     readCardImage,
+    readFavorite,
+    setFavorite,
     sendCardPhoto,
+    editCardKeyboard,
     sendMessage,
     editMessage,
     answerCallback,
@@ -294,19 +316,25 @@ export function createWebhookHandler(
         );
       }
       if (isCardMissing) return respond(OK);
-      const { deck_id: cardDeck, category, storage_path: path } = card;
+      const { deck_id: cardDeck, id: cardId, category, storage_path: path } =
+        card;
       if (cardDeck !== deckId) return respond(SERVICE_UNAVAILABLE);
       const photo = await readCardImage(path);
       const restartableCategory = exhaustedCategory === category
         ? category
         : null;
+      const isFavorite = await readFavorite({ userId, deckId, cardId })
+        .catch(() => undefined);
+      if (isFavorite === undefined) return respond(SERVICE_UNAVAILABLE);
+      if (isFavorite === null) return respond(OK);
+      const response = renderCardPhoto(
+        photo,
+        { deckId, cardId, restartableCategory },
+        isFavorite,
+      );
       return await deliverCardResponse(
         canDeliver,
-        () =>
-          sendCardPhoto(
-            userId,
-            renderCardPhoto(photo, restartableCategory),
-          ),
+        () => sendCardPhoto(userId, response),
       );
     });
   }
@@ -334,12 +362,56 @@ export function createWebhookHandler(
     });
   }
 
+  async function respondToFavorite(
+    { userId, queryId }: MenuCallbackEvent,
+    messageId: number,
+    updateId: number,
+    favorite: FavoriteAction,
+  ): Promise<Response> {
+    const { deckId, cardId, isFavorite } = favorite;
+    const scope = { userId, deckId, cardId };
+    const isSavedFavorite = await setFavorite({
+      ...scope,
+      updateId,
+      isFavorite,
+    })
+      .catch(() => undefined);
+    const isFavoriteConfirmed = typeof isSavedFavorite === "boolean";
+    const notice = isFavoriteConfirmed
+      ? (isSavedFavorite ? added : removed)
+      : undefined;
+    return await respondWithCallbackAnswer(queryId, async () => {
+      if (isSavedFavorite === undefined) return respond(SERVICE_UNAVAILABLE);
+      if (isSavedFavorite === null) return respond(OK);
+      let isRenderedFavorite = isSavedFavorite;
+      for (
+        let attempt = 0;
+        attempt < FAVORITE_KEYBOARD_EDIT_ATTEMPTS;
+        attempt++
+      ) {
+        const replyMarkup = renderCardKeyboard(favorite, isRenderedFavorite);
+        await editCardKeyboard(userId, messageId, replyMarkup);
+
+        const isCurrentFavorite = await readFavorite(scope)
+          .catch(() => undefined);
+        if (isCurrentFavorite === undefined) {
+          return respond(SERVICE_UNAVAILABLE);
+        }
+        const isCurrentKeyboard = isCurrentFavorite === isRenderedFavorite;
+        if (isCurrentFavorite === null || isCurrentKeyboard) return respond(OK);
+        isRenderedFavorite = isCurrentFavorite;
+      }
+      return respond(SERVICE_UNAVAILABLE);
+    }, notice);
+  }
+
   async function respondToCallback(
     event: MenuCallbackEvent,
     deckId: DeckId,
     updateId: number,
   ): Promise<Response> {
-    const { userId, queryId, action, messageId, messageText } = event;
+    const { userId, queryId, action, messageId, messageText, photoAction } =
+      event;
     const resetAction = readResetAction(action);
     const isResetPrompt = messageId !== undefined &&
       messageText === resetPrompt;
@@ -351,6 +423,12 @@ export function createWebhookHandler(
         updateId,
         resetAction,
       );
+    }
+    const isPhotoAction = action !== undefined && action === photoAction;
+    const favorite = isPhotoAction ? readFavoriteAction(action) : undefined;
+    const isCurrentFavorite = favorite?.deckId === deckId;
+    if (isCurrentFavorite && messageId !== undefined) {
+      return await respondToFavorite(event, messageId, updateId, favorite);
     }
     const canDeliver = () =>
       canDeliverDeckResponse(userId, deckId, updateId, null);

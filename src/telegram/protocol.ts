@@ -11,6 +11,7 @@ export const BOLD_TEXT_ENTITY = "bold";
 
 export const BOT_API_METHOD = {
   ANSWER_CALLBACK_QUERY: "answerCallbackQuery",
+  EDIT_MESSAGE_REPLY_MARKUP: "editMessageReplyMarkup",
   EDIT_MESSAGE_TEXT: "editMessageText",
   GET_ME: "getMe",
   GET_WEBHOOK_INFO: "getWebhookInfo",

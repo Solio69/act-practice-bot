@@ -8,10 +8,12 @@ import {
 import {
   editRejections,
   editRequest,
+  favoriteEditRequest,
   sendHelpRequest,
   sendPhotoRejection,
   sendPhotoRequest,
   unchangedEditResponse,
+  unchangedFavoriteEditResponse,
   unreadableEditResponses,
 } from "../fixtures/telegram-api.ts";
 import { testBotToken } from "../fixtures/telegram.ts";
@@ -70,6 +72,24 @@ Deno.test("бот заменяет текст и кнопки сообщения
   await assertBotApiRequest(
     editRequest,
     () => editMessage(chatId, messageId, message),
+  );
+});
+
+Deno.test("бот изменяет только клавиатуру фото избранного", async () => {
+  const { chatId, messageId, replyMarkup } = favoriteEditRequest;
+  const { editCardKeyboard } = createTelegramBotApi(testBotToken);
+  await assertBotApiRequest(
+    favoriteEditRequest,
+    () => editCardKeyboard(chatId, messageId, replyMarkup),
+  );
+  const { method, status, body } = unchangedFavoriteEditResponse;
+  const { signal } = new AbortController();
+  await callTelegramBotApi(
+    testBotToken,
+    method,
+    favoriteEditRequest.body,
+    signal,
+    () => Promise.resolve(Response.json(body, { status })),
   );
 });
 

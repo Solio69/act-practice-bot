@@ -8,6 +8,11 @@ import type {
 } from "../types/card-catalog.ts";
 import { DECK_ID, type DeckId } from "../types/deck.ts";
 import {
+  favoriteButton,
+  type FavoriteCallback,
+  type FavoritePhotoCard,
+} from "./favorites.ts";
+import {
   LEGACY_RESET_CONFIRM_ACTION,
   MENU_CALLBACK,
   MENU_CALLBACK_SEPARATOR,
@@ -65,6 +70,7 @@ const { length: resetConfirmPrefixLength } = MENU_RESET_CONFIRM_PREFIX;
 export type MenuScreen = typeof MENU_SCREEN[keyof typeof MENU_SCREEN];
 type MenuCallback =
   | typeof MENU_CALLBACK[keyof typeof MENU_CALLBACK]
+  | FavoriteCallback
   | `${typeof MENU_RESTART_CATEGORY_PREFIX}${CardCategory}`
   | `${typeof MENU_RESET_CONFIRM_PREFIX}${string}`;
 
@@ -210,12 +216,21 @@ export function renderCategoryRestartResult(
 
 export function renderCardPhoto(
   photo: Blob,
-  restartableCategory: CardCategory | null,
+  card: FavoritePhotoCard,
+  isFavorite: boolean,
 ): CardPhoto {
+  return { photo, replyMarkup: renderCardKeyboard(card, isFavorite) };
+}
+
+export function renderCardKeyboard(
+  card: FavoritePhotoCard,
+  isFavorite: boolean,
+): CardPhoto["replyMarkup"] {
+  const { restartableCategory } = card;
   const keyboard = restartableCategory === null
     ? renderBackKeyboard()
     : renderRestartKeyboard(restartableCategory);
-  return { photo, replyMarkup: { inline_keyboard: keyboard } };
+  return { inline_keyboard: [[favoriteButton(card, isFavorite)], ...keyboard] };
 }
 
 export function renderMenu(

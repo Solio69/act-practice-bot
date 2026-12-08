@@ -1,6 +1,7 @@
 import { HTTP_METHOD } from "../../src/lib/http.ts";
 
 import { cardPngExtension, cardPngSamples } from "./card-png.ts";
+import { favoriteButton, favoriteNotifications } from "./favorite-card.ts";
 import {
   back,
   drawCallbacks,
@@ -405,7 +406,12 @@ export const drawCases = deckDrawCases.flatMap((deck, deckIndex) => {
       photo: {
         chatId: userId,
         photo,
-        replyMarkup: cardReplyMarkup,
+        replyMarkup: {
+          inline_keyboard: [
+            [favoriteButton(deckId, id)],
+            ...cardReplyMarkup.inline_keyboard,
+          ],
+        },
       },
     };
   });
@@ -536,7 +542,7 @@ const restartAction = "menu:restart:openness";
 const restartButton = {
   text: "🔄 Начать категорию заново",
   callback_data: restartAction,
-};
+} as const;
 const restartKeyboard = {
   inline_keyboard: [[restartButton], ...cardReplyMarkup.inline_keyboard],
 };
@@ -565,7 +571,7 @@ export const categoryRestartCases = deckDrawCases.map(({ deckId }, index) => {
   const selected = drawCases[first + 1];
   const { config, card, photo, draw, update } = selected;
   const { userId } = draw;
-  const { category, storage_path: path } = card;
+  const { category, id, storage_path: path } = card;
   const { callback_query: selectedCallback } = update;
   const {
     categoryName,
@@ -604,7 +610,12 @@ export const categoryRestartCases = deckDrawCases.map(({ deckId }, index) => {
     path,
     cardPhoto: {
       ...photo,
-      replyMarkup: restartKeyboard,
+      replyMarkup: {
+        inline_keyboard: [
+          [favoriteButton(deckId, id, false, category)],
+          ...restartKeyboard.inline_keyboard,
+        ],
+      },
     },
     finalPool: { config: { ...config, issuedCard: card }, photo },
     notice: { chatId: userId, text: notice, replyMarkup: restartKeyboard },
@@ -637,6 +648,108 @@ export const categoryRestartCases = deckDrawCases.map(({ deckId }, index) => {
     },
   };
 });
+
+const favoritePhotoMessageId = 87;
+const firstFavoriteUpdateId = 101;
+const favoritePhotoSize = {
+  file_id: "synthetic-card-photo",
+  width: 720,
+  height: 1080,
+};
+const invalidFavoriteAction = "favorite:add:test:bad";
+export const favoriteCardCases = categoryRestartCases.map(
+  ({ drawConfig, cardPhoto, restart, selectedUpdate }, index) => {
+    const { issuedCard: { deck_id: deckId, id, category } } = drawConfig;
+    const { callback_query: { message, from } } = restart;
+    const { id: userId } = from;
+    const updateId = firstFavoriteUpdateId + index * 6;
+    const photoMessage = {
+      ...message,
+      message_id: favoritePhotoMessageId,
+      photo: [favoritePhotoSize],
+    };
+    const buildUpdate = (
+      step: number,
+      data: string,
+      photo = photoMessage,
+      replyMarkup = cardPhoto.replyMarkup,
+    ) => ({
+      update_id: updateId + step,
+      callback_query: {
+        from,
+        message: { ...photo, reply_markup: replyMarkup },
+        id: `${callbackId}-favorite-${step}`,
+        data,
+      },
+    });
+    const addButton = favoriteButton(deckId, id, false, category);
+    const removeButton = favoriteButton(deckId, id, true, category);
+    const added = buildUpdate(0, addButton.callback_data);
+    const wrongDeck = deckId === testDeckId ? originalDeckId : testDeckId;
+    const rejected = [
+      buildUpdate(2, favoriteButton(wrongDeck, id).callback_data),
+      buildUpdate(3, invalidFavoriteAction),
+      buildUpdate(4, addButton.callback_data, { ...photoMessage, photo: [] }),
+      buildUpdate(5, addButton.callback_data, {
+        ...photoMessage,
+        message_id: 0,
+      }),
+    ];
+    const { replyMarkup } = cardPhoto;
+    const { inline_keyboard: [, ...otherRows] } = replyMarkup;
+    const savedMarkup = { inline_keyboard: [[removeButton], ...otherRows] };
+    const removed = buildUpdate(
+      1,
+      removeButton.callback_data,
+      photoMessage,
+      savedMarkup,
+    );
+    const edit = { chatId: userId, messageId: favoritePhotoMessageId };
+    const scope = { userId, deckId, cardId: id };
+    const { show, next, next: { photo: nextPhoto } } = activeCardCases[index];
+    const { card: { id: nextCardId } } = next;
+    const mismatchedCard = buildUpdate(
+      0,
+      favoriteButton(deckId, nextCardId, false, category).callback_data,
+    );
+    const activeSavedPhoto = {
+      ...cardPhoto,
+      replyMarkup: {
+        inline_keyboard: [
+          [favoriteButton(deckId, id, true)],
+          ...cardReplyMarkup.inline_keyboard,
+        ],
+      },
+    };
+    return {
+      title: `избранное под тем же фото колоды ${deckId}`,
+      config: drawConfig,
+      draw: selectedUpdate,
+      cardPhoto,
+      show,
+      next,
+      nextPhoto,
+      activeSavedPhoto,
+      added,
+      removed,
+      rejected,
+      mismatchedCard,
+      requests: [
+        { ...scope, updateId, isFavorite: true },
+        { ...scope, updateId: removed.update_id, isFavorite: false },
+      ],
+      addEdit: { ...edit, replyMarkup: savedMarkup },
+      removeEdit: { ...edit, replyMarkup },
+      notices: [
+        { queryId: added.callback_query.id, text: favoriteNotifications.added },
+        {
+          queryId: removed.callback_query.id,
+          text: favoriteNotifications.removed,
+        },
+      ],
+    };
+  },
+);
 
 const [testRestartCase, ownerRestartCase] = categoryRestartCases;
 const { restart: ownerRestart } = ownerRestartCase;

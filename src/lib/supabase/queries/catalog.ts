@@ -1,8 +1,11 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
-import type { CardCatalogEntry } from "../../../types/card-catalog.ts";
+import {
+  type CardCatalogEntry,
+  isCatalogCardId,
+} from "../../../types/card-catalog.ts";
 import { REJECT_REDIRECTS } from "../../http.ts";
-import { isRecord, isString } from "../../validation.ts";
+import { isRecord } from "../../validation.ts";
 import { SERVER_CLIENT_OPTIONS } from "../constants.ts";
 import {
   CARD_CATALOG_ID_COLUMN,
@@ -11,7 +14,6 @@ import {
   CARD_CATALOG_UNIQUE_KEY,
   CARD_PNG_CONTENT_TYPE,
   CARD_STORAGE_BUCKET,
-  CATALOG_CARD_ID_PATTERN,
   CATALOG_PUBLISH_COPY,
   CATALOG_REQUEST_TIMEOUT_MS,
   LOCAL_CATALOG_READ_FAILED,
@@ -88,10 +90,7 @@ export async function hasCatalogEntries(
     .abortSignal(signal);
   const isExpectedResult = Array.isArray(data) &&
     data.length <= CARD_CATALOG_PROBE_LIMIT &&
-    data.every((item) =>
-      isRecord(item) && isString(item.id) &&
-      CATALOG_CARD_ID_PATTERN.test(item.id)
-    );
+    data.every((item) => isRecord(item) && isCatalogCardId(item.id));
   if (error || !isExpectedResult) throw new Error(LOCAL_CATALOG_READ_FAILED);
   return data.length > 0;
 }

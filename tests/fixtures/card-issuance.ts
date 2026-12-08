@@ -13,6 +13,8 @@ const menuStateRpc = "act_read_card_menu_state";
 const activeCardRpc = "act_read_active_card_with_reset_version";
 const applyActionRpc = "act_apply_deck_action";
 const readAccessRpc = "act_read_deck_access";
+const readFavoriteRpc = "act_read_card_favorite";
+const setFavoriteRpc = "act_set_card_favorite";
 const startAction = "start";
 const drawAction = "draw";
 const restartAction = "restart";
@@ -53,11 +55,13 @@ const rejectedResponse = { message: "Synthetic PostgREST failure" };
 function rpcRequest(
   name: string,
   parameters?: {
-    p_update_id: number | null;
+    p_update_id?: number | null;
     p_action?: string;
     p_category?: string | null;
     p_entry_version?: string | null;
     p_reset_version?: string | null;
+    p_card_id?: string;
+    p_is_favorite?: boolean;
   },
   deckId: string | null = testDeckId,
 ) {
@@ -117,6 +121,22 @@ export const issuanceAdapterCase = {
   userId,
   updateId,
   deckId: testDeckId,
+  favorite: {
+    scope: { userId, deckId: testDeckId, cardId },
+    read: rpcRequest(readFavoriteRpc, { p_card_id: cardId }),
+    change: { userId, deckId: testDeckId, cardId, updateId, isFavorite: false },
+    write: rpcRequest(setFavoriteRpc, {
+      ...event,
+      p_card_id: cardId,
+      p_is_favorite: false,
+    }),
+    outcomes: [true, false, null],
+    invalidResponse: { is_favorite: true },
+    rejectedResponse,
+    rejectedStatus: BAD_REQUEST,
+    readError: "Reading card favorite failed",
+    writeError: "Saving card favorite failed",
+  },
   access: {
     request: rpcRequest(readAccessRpc, undefined, null),
     outcomes: [true, false],

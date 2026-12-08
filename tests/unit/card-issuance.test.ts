@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { HTTP_STATUS } from "../../src/lib/http.ts";
 import { createMenuState } from "../../src/lib/supabase/admin.ts";
 import { createCardIssuanceState } from "../../src/lib/supabase/queries/card-issuance.ts";
+import { createFavoriteState } from "../../src/lib/supabase/queries/favorites.ts";
 import { issuanceAdapterCase } from "../fixtures/card-issuance.ts";
 
 const { OK } = HTTP_STATUS;
@@ -13,6 +14,7 @@ const {
   updateId,
   deckId,
   access,
+  favorite,
   start,
   menu,
   active,
@@ -32,6 +34,7 @@ const {
   resetCardProgress,
   canDeliverDeckResponse,
 } = createCardIssuanceState(apiUrl, serviceKey);
+const { readFavorite, setFavorite } = createFavoriteState(apiUrl, serviceKey);
 
 async function assertRpc<T>(
   expectedRequest: typeof menu.request,
@@ -76,6 +79,48 @@ Deno.test("адаптер читает настройку колоды толь�
     );
     assert.equal(result, response);
   }
+});
+
+Deno.test("адаптер избранного различает состояние и пропуск события", async () => {
+  const { scope, read, change, write, outcomes } = favorite;
+  for (const response of outcomes) {
+    assert.equal(
+      await assertRpc(read, response, () => readFavorite(scope)),
+      response,
+    );
+    assert.equal(
+      await assertRpc(write, response, () => setFavorite(change)),
+      response,
+    );
+  }
+});
+
+Deno.test("адаптер избранного отклоняет невалидный ответ и ошибку RPC", async () => {
+  const {
+    scope,
+    read,
+    change,
+    write,
+    invalidResponse,
+    rejectedResponse,
+    rejectedStatus,
+    readError,
+    writeError,
+  } = favorite;
+  await assert.rejects(
+    () => assertRpc(read, invalidResponse, () => readFavorite(scope)),
+    { message: readError },
+  );
+  await assert.rejects(
+    () =>
+      assertRpc(
+        write,
+        rejectedResponse,
+        () => setFavorite(change),
+        rejectedStatus,
+      ),
+    { message: writeError },
+  );
 });
 
 Deno.test("адаптер доступа отклоняет ошибку RPC и ответ, отличный от boolean", async () => {

@@ -34,6 +34,7 @@ import {
   devStartTiming,
   drawCases,
   emptyUpdate,
+  favoriteCardCases,
   firstEditUnavailable,
   firstRegistration,
   freshStartAfterReset,
@@ -129,7 +130,7 @@ const {
 
 type MenuEntry = { userId: number; deckId: DeckId };
 
-const readPhotoBytes = async ({ photo }: CardPhoto) =>
+const readPhotoBytes = async ({ photo }: Pick<CardPhoto, "photo">) =>
   new Uint8Array(await photo.arrayBuffer());
 
 function setup(
@@ -141,6 +142,9 @@ function setup(
     isFirstSendAvailable = true,
     isCallbackAvailable = true,
     isFirstEditAvailable = true,
+    isFirstFavoriteEditAvailable = true,
+    isFavoriteDatabaseAvailable = true,
+    beforeFavoriteEdit,
     isRemainingAvailable = true,
     isDrawAvailable = true,
     isRestartAvailable = true,
@@ -167,6 +171,9 @@ function setup(
     isFirstSendAvailable?: boolean;
     isCallbackAvailable?: boolean;
     isFirstEditAvailable?: boolean;
+    isFirstFavoriteEditAvailable?: boolean;
+    isFavoriteDatabaseAvailable?: boolean;
+    beforeFavoriteEdit?: () => Promise<void>;
     isRemainingAvailable?: boolean;
     isDrawAvailable?: boolean;
     isRestartAvailable?: boolean;
@@ -205,6 +212,52 @@ function setup(
   const imageReads: string[] = [];
   const photos: (CardPhoto & { chatId: number })[] = [];
   const callbackAnswers: { queryId: string; text?: string }[] = [];
+  const favoriteEvents = new Set<number>();
+  const savedCards = new Set<string>();
+  const favoriteRequests: (MenuEntry & {
+    updateId: number;
+    cardId: string;
+    isFavorite: boolean;
+  })[] = [];
+  const favoriteEdits: {
+    chatId: number;
+    messageId: number;
+    replyMarkup: CardPhoto["replyMarkup"];
+  }[] = [];
+  const favoriteKey = (
+    { userId, deckId, cardId }: MenuEntry & { cardId: string },
+  ) => `${userId}/${deckId}/${cardId}`;
+  const favoriteDependencies = {
+    readFavorite: (scope: MenuEntry & { cardId: string }) =>
+      isFavoriteDatabaseAvailable
+        ? Promise.resolve(savedCards.has(favoriteKey(scope)))
+        : Promise.reject(new Error(databaseError)),
+    setFavorite: (input: typeof favoriteRequests[number]) => {
+      favoriteRequests.push(input);
+      if (!isFavoriteDatabaseAvailable) {
+        return Promise.reject(new Error(databaseError));
+      }
+      const { updateId, isFavorite } = input;
+      const key = favoriteKey(input);
+      if (!favoriteEvents.has(updateId)) {
+        favoriteEvents.add(updateId);
+        if (isFavorite) savedCards.add(key);
+        else savedCards.delete(key);
+      }
+      return Promise.resolve(savedCards.has(key));
+    },
+    editCardKeyboard: async (
+      chatId: number,
+      messageId: number,
+      replyMarkup: CardPhoto["replyMarkup"],
+    ) => {
+      await beforeFavoriteEdit?.();
+      favoriteEdits.push({ chatId, messageId, replyMarkup });
+      const isEditRejected = !isFirstFavoriteEditAvailable &&
+        favoriteEdits.length === 1;
+      if (isEditRejected) throw new Error(sendError);
+    },
+  };
   const firstUpdates = new Map<number, number>();
   const suppressedUpdates = new Set<number>();
   let currentStartVersion = startVersion;
@@ -346,6 +399,7 @@ function setup(
     secret: testWebhookSecret,
     ...resetDependencies,
     ...issuanceDependencies,
+    ...favoriteDependencies,
     registerStart: (userId, deckId, updateId) => {
       calls.push(database);
       if (!isDatabaseReady) return Promise.reject(new Error(databaseError));
@@ -391,8 +445,148 @@ function setup(
     categoryRestarts,
     imageReads,
     photos,
+    favoriteRequests,
+    favoriteEdits,
   };
 }
+
+for (const scenario of favoriteCardCases) {
+  Deno.test(scenario.title, async () => {
+    const {
+      config,
+      draw,
+      cardPhoto,
+      added,
+      removed,
+      requests,
+      addEdit,
+      removeEdit,
+      notices,
+      rejected,
+    } = scenario;
+    const {
+      handle,
+      photos,
+      messages,
+      draws,
+      favoriteEdits,
+      favoriteRequests,
+      callbackAnswers,
+      imageReads,
+    } = setup(config);
+    assert.equal((await handle(post(draw))).status, ok);
+    assert.equal((await handle(post(added))).status, ok);
+    assert.equal((await handle(post(removed))).status, ok);
+    for (const update of rejected) {
+      assert.equal((await handle(post(update))).status, ok);
+    }
+    assert.deepEqual(photos, [cardPhoto]);
+    assert.deepEqual(favoriteRequests, requests);
+    assert.deepEqual(favoriteEdits, [addEdit, removeEdit]);
+    assert.deepEqual(
+      callbackAnswers.filter(({ text }) => text !== undefined),
+      notices,
+    );
+    assert.equal(draws.length, 1);
+    assert.equal(imageReads.length, 1);
+    assert.deepEqual(messages, []);
+  });
+
+  Deno.test(`${scenario.title} сохраняется при повторном открытии и привязано к старому фото`, async () => {
+    const {
+      config,
+      draw,
+      cardPhoto,
+      added,
+      show,
+      next,
+      nextPhoto,
+      activeSavedPhoto,
+      requests: [add],
+    } = scenario;
+    const { handle, photos, favoriteRequests, draws } = setup({
+      ...config,
+      subsequentCard: next.card,
+    });
+    assert.equal((await handle(post(draw))).status, ok);
+    assert.equal((await handle(post(added))).status, ok);
+    assert.equal((await handle(post(show))).status, ok);
+    assert.equal((await handle(post(next.update))).status, ok);
+    assert.equal((await handle(post(added))).status, ok);
+    assert.equal((await handle(post(show))).status, ok);
+    assert.deepEqual(favoriteRequests, [add, add]);
+    assert.deepEqual(photos, [
+      cardPhoto,
+      activeSavedPhoto,
+      nextPhoto,
+      nextPhoto,
+    ]);
+    assert.equal(draws.length, 2);
+  });
+}
+
+Deno.test("отказ базы избранного не показывает фото, клавиатуру или уведомление об успехе", async () => {
+  const [{ config, draw, added }] = favoriteCardCases;
+  const { handle, photos, favoriteEdits, callbackAnswers } = setup({
+    ...config,
+    isFavoriteDatabaseAvailable: false,
+  });
+  assert.equal((await handle(post(draw))).status, serviceUnavailable);
+  assert.equal((await handle(post(added))).status, serviceUnavailable);
+  assert.deepEqual(photos, []);
+  assert.deepEqual(favoriteEdits, []);
+  assert.ok(callbackAnswers.every(({ text }) => text === undefined));
+});
+
+Deno.test("повтор избранного восстанавливает клавиатуру после отказа Telegram", async () => {
+  const [{ config, added, removed, addEdit, removeEdit, requests }] =
+    favoriteCardCases;
+  const { handle, favoriteEdits, favoriteRequests } = setup({
+    ...config,
+    isFirstFavoriteEditAvailable: false,
+  });
+  assert.equal((await handle(post(added))).status, badGateway);
+  assert.equal((await handle(post(added))).status, ok);
+  assert.equal((await handle(post(removed))).status, ok);
+  assert.equal((await handle(post(added))).status, ok);
+  const [add, remove] = requests;
+  assert.deepEqual(favoriteRequests, [add, add, remove, add]);
+  assert.deepEqual(favoriteEdits, [addEdit, addEdit, removeEdit, removeEdit]);
+});
+
+Deno.test("избранное проверяет ID карты по клавиатуре исходного фото", async () => {
+  const [{ config, mismatchedCard }] = favoriteCardCases;
+  const { handle, favoriteRequests, favoriteEdits } = setup(config);
+  assert.equal((await handle(post(mismatchedCard))).status, ok);
+  assert.deepEqual(favoriteRequests, []);
+  assert.deepEqual(favoriteEdits, []);
+});
+
+Deno.test("задержавшийся повтор избранного сохраняет новую кнопку под тем же фото", async () => {
+  const [{ config, added, removed, addEdit, removeEdit }] = favoriteCardCases;
+  const pendingEdit = Promise.withResolvers<void>();
+  const resumeEdit = Promise.withResolvers<void>();
+  let editCount = 0;
+  const { handle, favoriteEdits } = setup({
+    ...config,
+    beforeFavoriteEdit: () => {
+      editCount++;
+      if (editCount !== 2) return Promise.resolve();
+      pendingEdit.resolve();
+      return resumeEdit.promise;
+    },
+  });
+  assert.equal((await handle(post(added))).status, ok);
+  const retry = handle(post(added));
+  await pendingEdit.promise;
+  try {
+    assert.equal((await handle(post(removed))).status, ok);
+  } finally {
+    resumeEdit.resolve();
+  }
+  assert.equal((await retry).status, ok);
+  assert.deepEqual(favoriteEdits, [addEdit, removeEdit, addEdit, removeEdit]);
+});
 
 Deno.test("вебхук проверяет метод и секрет до обработки", async () => {
   const { handle, calls } = setup();

@@ -20,8 +20,13 @@ import {
 
 const { POST } = HTTP_METHOD;
 const { BAD_REQUEST } = HTTP_STATUS;
-const { ANSWER_CALLBACK_QUERY, EDIT_MESSAGE_TEXT, SEND_MESSAGE, SEND_PHOTO } =
-  BOT_API_METHOD;
+const {
+  ANSWER_CALLBACK_QUERY,
+  EDIT_MESSAGE_REPLY_MARKUP,
+  EDIT_MESSAGE_TEXT,
+  SEND_MESSAGE,
+  SEND_PHOTO,
+} = BOT_API_METHOD;
 const { CHAT_ID, PHOTO, REPLY_MARKUP } = BOT_API_PHOTO_FIELD;
 const { requestRejected } = TELEGRAM_COPY;
 
@@ -47,8 +52,9 @@ export async function callTelegramBotApi(
 
   const { ok: isHttpSuccess, status } = response;
   const body: unknown = await response.json().catch(() => undefined);
-  const isEditBadRequest = method === EDIT_MESSAGE_TEXT &&
-    status === BAD_REQUEST;
+  const isEdit = method === EDIT_MESSAGE_TEXT ||
+    method === EDIT_MESSAGE_REPLY_MARKUP;
+  const isEditBadRequest = isEdit && status === BAD_REQUEST;
   if (isEditBadRequest && isBotApiMessageNotModified(body)) return;
 
   const isAccepted = isHttpSuccess && isBotApiSuccess(body);
@@ -97,6 +103,17 @@ export function createTelegramBotApi(token: string) {
         chat_id: chatId,
         message_id: messageId,
         text,
+        reply_markup: replyMarkup,
+      });
+    },
+    async editCardKeyboard(
+      chatId: number,
+      messageId: number,
+      replyMarkup: CardPhoto["replyMarkup"],
+    ) {
+      await request(EDIT_MESSAGE_REPLY_MARKUP, {
+        chat_id: chatId,
+        message_id: messageId,
         reply_markup: replyMarkup,
       });
     },

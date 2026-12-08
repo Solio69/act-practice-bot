@@ -20,6 +20,7 @@ type TelegramMenuEvent = {
   action: string | undefined;
   messageId: number | undefined;
   messageText: string | undefined;
+  photoAction: string | undefined;
 };
 
 function isPositiveTelegramId(id: unknown): id is number {
@@ -47,6 +48,19 @@ function readMessageEvent(
   if (isMenuCommand) return { type: MESSAGE_UPDATE_TYPE, userId, command };
 }
 
+function readPhotoAction(photo: unknown, markup: unknown): string | undefined {
+  const isPhoto = Array.isArray(photo) && photo.length > 0;
+  if (!isPhoto || !isRecord(markup)) return;
+  const { inline_keyboard: keyboard } = markup;
+  if (!Array.isArray(keyboard)) return;
+  const [firstRow] = keyboard;
+  if (!Array.isArray(firstRow)) return;
+  const [firstButton] = firstRow;
+  if (!isRecord(firstButton)) return;
+  const { callback_data: action } = firstButton;
+  if (isString(action)) return action;
+}
+
 export function readMenuEvent({
   message,
   callback_query: callback,
@@ -57,7 +71,8 @@ export function readMenuEvent({
   const { id: queryId, from, message: callbackMessage, data } = callback;
   const isQueryId = isString(queryId) && queryId.length > 0;
   if (!isQueryId || !isRecord(callbackMessage)) return;
-  const { chat, message_id: rawMessageId, text } = callbackMessage;
+  const { chat, message_id: rawMessageId, text, photo, reply_markup } =
+    callbackMessage;
   const userId = privateUserId(chat, from);
   if (userId === undefined) return;
 
@@ -73,5 +88,6 @@ export function readMenuEvent({
     action,
     messageId,
     messageText,
+    photoAction: readPhotoAction(photo, reply_markup),
   };
 }

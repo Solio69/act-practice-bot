@@ -1,11 +1,12 @@
 import { isMenuEntryVersion } from "../../../services/menu.ts";
 import {
   type ActiveCardReadResult,
-  CARD_CATEGORY,
   type CardCategory,
   type CardDrawResult,
   type CardMenuState,
   type CardRemaining,
+  isCardCategory,
+  isCatalogCardId,
   type IssuedCard,
 } from "../../../types/card-catalog.ts";
 import type { DeckId } from "../../../types/deck.ts";
@@ -25,7 +26,6 @@ import {
   READ_CARD_MENU_STATE_RPC,
   READ_CARD_RESET_VERSION_RPC,
 } from "./card-issuance.constants.ts";
-import { CATALOG_CARD_ID_PATTERN } from "./catalog.constants.ts";
 import { createCardCatalogClient, createCardImageReader } from "./catalog.ts";
 
 const {
@@ -38,14 +38,9 @@ const {
   deliveryCheckFailed,
 } = CARD_ISSUANCE_COPY;
 const { DRAW, RESTART, RESET } = DECK_ACTION;
-const categories: ReadonlySet<string> = new Set(Object.values(CARD_CATEGORY));
 
 const isCardCount = (value: unknown): value is number =>
   isSafeInteger(value) && value >= 0;
-
-function isCardCategory(value: unknown): value is CardCategory {
-  return isString(value) && categories.has(value);
-}
 
 function readCardRemaining(data: unknown, errorMessage: string): CardRemaining {
   if (!isRecord(data)) throw new Error(errorMessage);
@@ -71,8 +66,8 @@ function readIssuedCard(
   if (!isRecord(data)) throw new Error(errorMessage);
   const { deck_id, id, category, storage_path } = data;
   const isExpectedDeck = deck_id === deckId;
-  const isCardId = isString(id) && CATALOG_CARD_ID_PATTERN.test(id);
-  const isExpectedCard = isExpectedDeck && isCardId && isCardCategory(category);
+  const isExpectedCard = isExpectedDeck && isCatalogCardId(id) &&
+    isCardCategory(category);
   if (!isExpectedCard) throw new Error(errorMessage);
 
   const prefix = `${deckId}/${id}/`;

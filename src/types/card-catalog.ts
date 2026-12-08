@@ -1,3 +1,5 @@
+import { isString } from "../lib/validation.ts";
+import { CATALOG_CARD_ID_PATTERN } from "./card-catalog.constants.ts";
 import type { DeckId } from "./deck.ts";
 
 export const CARD_CATEGORY = {
@@ -7,6 +9,12 @@ export const CARD_CATEGORY = {
 } as const;
 
 export type CardCategory = typeof CARD_CATEGORY[keyof typeof CARD_CATEGORY];
+const categories: ReadonlySet<string> = new Set(Object.values(CARD_CATEGORY));
+
+export const isCardCategory = (value: unknown): value is CardCategory =>
+  isString(value) && categories.has(value);
+export const isCatalogCardId = (value: unknown): value is string =>
+  isString(value) && CATALOG_CARD_ID_PATTERN.test(value);
 
 export interface CardCatalogEntry {
   deck_id: DeckId;

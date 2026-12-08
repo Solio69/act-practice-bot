@@ -2,7 +2,11 @@ import { HTTP_STATUS } from "../../src/lib/http.ts";
 
 import { cardPngMimeType, cardPngSamples } from "./card-png.ts";
 import { menuReplies, resetReplies } from "./menu.ts";
-import { resetEntries, resetPromptMessageId } from "./telegram-webhook.ts";
+import {
+  favoriteCardCases,
+  resetEntries,
+  resetPromptMessageId,
+} from "./telegram-webhook.ts";
 import { expectedBotApiMethod, testBotApiUrl } from "./telegram.ts";
 
 const { BAD_REQUEST, NOT_FOUND, OK } = HTTP_STATUS;
@@ -32,6 +36,7 @@ const notModified = {
   description: notModifiedDescription,
 };
 const successfulResponse = { ok: true };
+const editCardKeyboardMethod = "editMessageReplyMarkup";
 const sendPhotoMethod = "sendPhoto";
 const photoUrl = `${testBotApiUrl}${sendPhotoMethod}`;
 const { initial } = cardPngSamples;
@@ -50,6 +55,23 @@ export const editRequest = {
   message,
   url: editMessageUrl,
   body,
+  response: successfulResponse,
+};
+
+const [{ addEdit: favoriteEdit }] = favoriteCardCases;
+const {
+  chatId: favoriteChatId,
+  messageId: favoriteMessageId,
+  replyMarkup: favoriteMarkup,
+} = favoriteEdit;
+export const favoriteEditRequest = {
+  ...favoriteEdit,
+  url: `${testBotApiUrl}${editCardKeyboardMethod}`,
+  body: {
+    chat_id: favoriteChatId,
+    message_id: favoriteMessageId,
+    reply_markup: favoriteMarkup,
+  },
   response: successfulResponse,
 };
 
@@ -91,6 +113,10 @@ export const unchangedEditResponse = {
   method: EDIT_MESSAGE_TEXT,
   status: BAD_REQUEST,
   body: notModified,
+} as const;
+export const unchangedFavoriteEditResponse = {
+  ...unchangedEditResponse,
+  method: editCardKeyboardMethod,
 } as const;
 
 export const editRejections = {
