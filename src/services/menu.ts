@@ -42,6 +42,7 @@ const {
   BACK,
   ACTIVE_CARD,
   FAVORITES,
+  DRAW_FAVORITE,
   DRAW_RANDOM,
   RESET_CANCEL,
   RESET_CONFIRM,
@@ -58,6 +59,7 @@ const {
   intro,
   main,
   randomCard,
+  randomFavorite,
   restartCategory,
   categoryExhausted,
   categoryRestarted,
@@ -288,8 +290,11 @@ export function renderMenu(
   }
   const keyboard = renderDrawKeyboard(categories);
   const isActiveVisible = screen === MAIN && isActiveCardAvailable === true;
-  if (isActiveVisible) keyboard.push([createButton(activeCard, ACTIVE_CARD)]);
   const isFavoritesVisible = screen === MAIN && favoriteCount > 0;
+  if (isFavoritesVisible) {
+    keyboard.push([createButton(randomFavorite, DRAW_FAVORITE)]);
+  }
+  if (isActiveVisible) keyboard.push([createButton(activeCard, ACTIVE_CARD)]);
   if (isFavoritesVisible) {
     const text = `${favoritesTitle}${countSeparator}${favoriteCount}`;
     keyboard.push([createButton(text, FAVORITES)]);

@@ -35,6 +35,7 @@ import type {
   CardDrawResult,
   CardMenuState,
   CardRemaining,
+  IssuedCard,
 } from "../types/card-catalog.ts";
 import type { DeckId } from "../types/deck.ts";
 import type {
@@ -77,7 +78,8 @@ const {
   SERVICE_UNAVAILABLE,
   UNAUTHORIZED,
 } = HTTP_STATUS;
-const { ACTIVE_CARD, BACK, FAVORITES, RESET_CONFIRM } = MENU_CALLBACK;
+const { ACTIVE_CARD, BACK, DRAW_FAVORITE, FAVORITES, RESET_CONFIRM } =
+  MENU_CALLBACK;
 const { resetPrompt } = MENU_COPY;
 const { INTRO, MAIN, HELP } = MENU_SCREEN;
 const { staleReset } = TELEGRAM_COPY;
@@ -136,6 +138,11 @@ export interface WebhookDependencies extends FavoriteViewDependencies {
     updateId: number,
     category: CardCategory | null,
   ) => Promise<CardDrawResult>;
+  drawFavorite: (
+    userId: number,
+    deckId: DeckId,
+    updateId: number,
+  ) => Promise<IssuedCard | null>;
   restartCategory: (
     userId: number,
     deckId: DeckId,
@@ -178,6 +185,7 @@ export function createWebhookHandler(
     readActiveCard,
     canDeliverDeckResponse,
     drawCard,
+    drawFavorite,
     restartCategory,
     readCardImage,
     readFavorite,
@@ -499,6 +507,13 @@ export function createWebhookHandler(
     }
     const canDeliver = () =>
       canDeliverDeckResponse(userId, deckId, updateId, null);
+    if (action === DRAW_FAVORITE) {
+      return await respondWithCard(event, deckId, async () => ({
+        card: await drawFavorite(userId, deckId, updateId),
+        exhaustedCategory: null,
+        canDeliver,
+      }));
+    }
     const selection = readDrawCategory(action);
     if (selection !== undefined) {
       return await respondWithCard(

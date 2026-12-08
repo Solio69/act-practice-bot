@@ -16,6 +16,7 @@ import { applyDeckAction } from "../deck-access.ts";
 import {
   CAN_DELIVER_DECK_RESPONSE_RPC,
   CARD_ISSUANCE_COPY,
+  DRAW_FAVORITE_RPC,
   READ_ACTIVE_CARD_RPC,
   READ_CARD_MENU_STATE_RPC,
   READ_CARD_RESET_VERSION_RPC,
@@ -28,6 +29,7 @@ import {
 
 const {
   drawFailed,
+  favoriteDrawFailed,
   restartFailed,
   menuStateFailed,
   activeCardFailed,
@@ -173,6 +175,18 @@ export function createCardIssuanceState(apiUrl: string, key: string) {
       const isValidDeliveryCheck = error === null && isBoolean(data);
       if (!isValidDeliveryCheck) throw new Error(deliveryCheckFailed);
       return data;
+    },
+    async drawFavorite(
+      userId: number,
+      deckId: DeckId,
+      updateId: number,
+    ): Promise<IssuedCard | null> {
+      const { data, error } = await callCardRpc(DRAW_FAVORITE_RPC, {
+        ...cardScopeParameters(userId, deckId),
+        p_update_id: updateId,
+      });
+      if (error !== null) throw new Error(favoriteDrawFailed);
+      return readIssuedCard(data, deckId, favoriteDrawFailed);
     },
     async drawCard(
       userId: number,

@@ -1016,6 +1016,67 @@ export const favoritePageCases = openFavoritesCases.map((openCase, index) => {
   };
 });
 
+const favoriteDrawAction = "menu:draw:favorite";
+const favoriteDrawLabel = "🔀 Случайная из избранного";
+const favoriteDrawUpdateId = 290;
+const favoriteDrawRowIndex = 4;
+export const favoriteRandomCases = favoritePageCases.map(
+  ({ config, menu, open, activation }, index) => {
+    const { favorites, favoriteDeck } = config;
+    const { userId, deckId } = favoriteDeck;
+    const [, chosen] = favorites;
+    const allowed = index === 0 ? [chosen] : favorites.slice(0, 2);
+    const updateId = favoriteDrawUpdateId + index;
+    return {
+      title: `выбирает сохранённую карту колоды ${deckId} без расхода пула`,
+      config: { ...config, favorites: allowed },
+      menu,
+      click: {
+        ...open,
+        update_id: updateId,
+        callback_query: { ...open.callback_query, data: favoriteDrawAction },
+      },
+      request: { userId, deckId, updateId },
+      photo: activation.activeFavorite,
+      show: activation.show,
+      rowIndex: favoriteDrawRowIndex,
+      expectedButton: {
+        text: favoriteDrawLabel,
+        callback_data: favoriteDrawAction,
+      },
+    };
+  },
+);
+
+const [testFavoriteDraw, originalFavoriteDraw] = favoriteRandomCases;
+const {
+  config: {
+    favorites: testFavorites,
+    favoriteDeck: { deckId: testFavoriteDeck },
+  },
+  photo: testFavoritePhoto,
+} = testFavoriteDraw;
+const {
+  config: originalFavoriteConfig,
+  click: previousMenuClick,
+  request: { userId: originalFavoriteUser, updateId: oldMenuClickId },
+} = originalFavoriteDraw;
+export const favoriteDrawAccessChange = {
+  userId: originalFavoriteUser,
+  config: {
+    ...originalFavoriteConfig,
+    favoriteDeck: { userId: originalFavoriteUser, deckId: testFavoriteDeck },
+    favorites: testFavorites,
+  },
+  click: previousMenuClick,
+  request: {
+    userId: originalFavoriteUser,
+    deckId: testFavoriteDeck,
+    updateId: oldMenuClickId,
+  },
+  photo: { ...testFavoritePhoto, chatId: originalFavoriteUser },
+};
+
 export const favoriteSnapshotCases = favoritePageCases.flatMap(
   ({ config, open, concurrentFavorites }) => {
     const { favoriteDeck: { deckId } } = config;

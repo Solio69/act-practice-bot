@@ -30,6 +30,7 @@ const {
   resetCardProgress,
   canDeliverDeckResponse,
   drawCard,
+  drawFavorite,
   restartCategory,
   readCardImage,
 } = createCardIssuanceState(
@@ -66,6 +67,7 @@ Deno.serve(createWebhookHandler({
   readActiveCard,
   canDeliverDeckResponse,
   drawCard,
+  drawFavorite,
   restartCategory,
   readCardImage,
   readFavorite,
