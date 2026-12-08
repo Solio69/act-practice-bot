@@ -58,5 +58,5 @@ Spec Kit. Перед правкой кода прочитай [конститу�
 `fix: 001-example-feature`. Pull request и выпуск выполняет пользователь.
 
 <!-- SPECKIT START -->
-Текущий план фичи [Избранное под открытой картой](specs/018-favorite-card-toggle/plan.md).
+Текущий план фичи [Просмотр избранного](specs/019-favorite-card-browser/plan.md).
 <!-- SPECKIT END -->

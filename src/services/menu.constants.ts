@@ -11,6 +11,7 @@ export const MENU_SCREEN = {
 export const MENU_CALLBACK = {
   BACK: "menu:back",
   ACTIVE_CARD: "menu:active-card",
+  FAVORITES: "menu:favorites",
   RESET_CANCEL: "menu:reset:cancel",
   RESET_CONFIRM: "menu:reset:confirm",
   DRAW_RANDOM: "menu:draw:random",

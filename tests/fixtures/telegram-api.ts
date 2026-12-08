@@ -37,6 +37,7 @@ const notModified = {
 };
 const successfulResponse = { ok: true };
 const editCardKeyboardMethod = "editMessageReplyMarkup";
+const editCardMediaMethod = "editMessageMedia";
 const sendPhotoMethod = "sendPhoto";
 const photoUrl = `${testBotApiUrl}${sendPhotoMethod}`;
 const { initial } = cardPngSamples;
@@ -103,6 +104,19 @@ export const sendPhotoRequest = {
   response: successfulResponse,
 };
 
+const editPhotoFormFields = {
+  ...photoFormFields,
+  message_id: String(favoriteMessageId),
+  media: JSON.stringify({ type: "photo", media: "attach://photo" }),
+};
+export const editPhotoRequest = {
+  ...sendPhotoRequest,
+  url: `${testBotApiUrl}${editCardMediaMethod}`,
+  messageId: favoriteMessageId,
+  formFields: editPhotoFormFields,
+  fieldNames: [photoFieldName, ...Object.keys(editPhotoFormFields)].sort(),
+};
+
 export const sendPhotoRejection = {
   message: rejectedMessage,
   status: BAD_REQUEST,
@@ -117,6 +131,10 @@ export const unchangedEditResponse = {
 export const unchangedFavoriteEditResponse = {
   ...unchangedEditResponse,
   method: editCardKeyboardMethod,
+} as const;
+export const unchangedPhotoEditResponse = {
+  ...unchangedEditResponse,
+  method: editCardMediaMethod,
 } as const;
 
 export const editRejections = {

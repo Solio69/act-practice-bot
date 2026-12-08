@@ -8,6 +8,10 @@ import type {
   IssuedCard,
 } from "../../src/types/card-catalog.ts";
 import type { DeckId } from "../../src/types/deck.ts";
+import type {
+  SavedFavorite,
+  SavedFavoriteRemoval,
+} from "../../src/types/favorite-card.ts";
 import {
   menuReplies,
   originalDeckId,
@@ -35,6 +39,8 @@ import {
   drawCases,
   emptyUpdate,
   favoriteCardCases,
+  favoritePageCases,
+  favoriteSnapshotCases,
   firstEditUnavailable,
   firstRegistration,
   freshStartAfterReset,
@@ -48,6 +54,7 @@ import {
   multipleOriginalReaders,
   noCalls,
   noStartEntry,
+  openFavoritesCases,
   originalDeckConfigured,
   otherUnversionedConfirmation,
   otherUpdates,
@@ -161,6 +168,9 @@ function setup(
     subsequentCard = issuedCard,
     exhaustedCategory = null,
     restoredCount = null,
+    favorites = [],
+    favoriteDeck,
+    isFirstPhotoEditAvailable = true,
     beforeImageRead,
     beforeDeliveryRead,
   }: {
@@ -190,6 +200,9 @@ function setup(
     subsequentCard?: IssuedCard | null;
     exhaustedCategory?: CardCategory | null;
     restoredCount?: number | null;
+    favorites?: readonly SavedFavorite[];
+    favoriteDeck?: MenuEntry;
+    isFirstPhotoEditAvailable?: boolean;
     beforeImageRead?: () => Promise<void>;
     beforeDeliveryRead?: () => Promise<void>;
   } = {},
@@ -214,6 +227,13 @@ function setup(
   const callbackAnswers: { queryId: string; text?: string }[] = [];
   const favoriteEvents = new Set<number>();
   const savedCards = new Set<string>();
+  const savedEntries = new Map(favorites.map((card) => [card.saveOrder, card]));
+  const replaceFavoriteEntries = (entries: readonly SavedFavorite[]) => {
+    savedEntries.clear();
+    for (const entry of entries) savedEntries.set(entry.saveOrder, entry);
+  };
+  const savedRemovals: SavedFavoriteRemoval[] = [];
+  const photoEdits: (CardPhoto & { chatId: number; messageId: number })[] = [];
   const favoriteRequests: (MenuEntry & {
     updateId: number;
     cardId: string;
@@ -227,11 +247,50 @@ function setup(
   const favoriteKey = (
     { userId, deckId, cardId }: MenuEntry & { cardId: string },
   ) => `${userId}/${deckId}/${cardId}`;
+  const isFavoriteDeck = (userId: number, deckId: DeckId) =>
+    favoriteDeck?.userId === userId && favoriteDeck.deckId === deckId;
+  const isFavoriteDeckAllowed = (userId: number, deckId: DeckId) =>
+    originalReaders.has(userId) === (deckId === originalDeckId);
+  const hasSavedEntry = (
+    { userId, deckId, cardId }: MenuEntry & { cardId: string },
+  ) =>
+    isFavoriteDeck(userId, deckId) &&
+    [...savedEntries.values()].some((card) => card.cardId === cardId);
   const favoriteDependencies = {
-    readFavorite: (scope: MenuEntry & { cardId: string }) =>
-      isFavoriteDatabaseAvailable
-        ? Promise.resolve(savedCards.has(favoriteKey(scope)))
-        : Promise.reject(new Error(databaseError)),
+    readFavorite: (scope: MenuEntry & { cardId: string }) => {
+      if (!isFavoriteDatabaseAvailable) {
+        return Promise.reject(new Error(databaseError));
+      }
+      const { userId, deckId } = scope;
+      const isScopeAllowed = favoriteDeck === undefined ||
+        isFavoriteDeckAllowed(userId, deckId);
+      if (!isScopeAllowed) return Promise.resolve(null);
+      return Promise.resolve(
+        savedCards.has(favoriteKey(scope)) || hasSavedEntry(scope),
+      );
+    },
+    readFavorites: (userId: number, deckId: DeckId) => {
+      if (!isFavoriteDeckAllowed(userId, deckId)) return Promise.resolve(null);
+      const entries = isFavoriteDeck(userId, deckId)
+        ? [...savedEntries.values()]
+        : [];
+      return Promise.resolve(entries);
+    },
+    removeSavedFavorite: (input: SavedFavoriteRemoval) => {
+      savedRemovals.push(input);
+      const { userId, deckId, cardId, saveOrder } = input;
+      const isMatchingEntry = isFavoriteDeck(userId, deckId) &&
+        savedEntries.get(saveOrder)?.cardId === cardId;
+      if (isMatchingEntry) savedEntries.delete(saveOrder);
+      return Promise.resolve(false);
+    },
+    editCardPhoto: (chatId: number, messageId: number, photo: CardPhoto) => {
+      photoEdits.push({ chatId, messageId, ...photo });
+      const isAvailable = isFirstPhotoEditAvailable || photoEdits.length > 1;
+      return isAvailable
+        ? Promise.resolve()
+        : Promise.reject(new Error(sendError));
+    },
     setFavorite: (input: typeof favoriteRequests[number]) => {
       favoriteRequests.push(input);
       if (!isFavoriteDatabaseAvailable) {
@@ -272,6 +331,7 @@ function setup(
         ? Promise.resolve({
           remaining: currentRemaining ?? initialRemaining[deckId],
           isActiveCardAvailable: currentActiveCard !== null,
+          favoriteCount: isFavoriteDeck(userId, deckId) ? savedEntries.size : 0,
         })
         : Promise.reject(new Error(databaseError));
     },
@@ -447,8 +507,184 @@ function setup(
     photos,
     favoriteRequests,
     favoriteEdits,
+    savedRemovals,
+    photoEdits,
+    replaceFavoriteEntries,
   };
 }
+
+for (const { title, config, label, menu, open, photo } of openFavoritesCases) {
+  Deno.test(title, async () => {
+    const { handle, messages, photos, draws } = setup(config);
+    assert.equal((await handle(post(menu))).status, ok);
+    assert.equal((await handle(post(open))).status, ok);
+    const [main] = messages;
+    assert.ok(main);
+    const { replyMarkup: { inline_keyboard: keyboard } } = main;
+    assert.equal(keyboard.at(-1)?.[0].text, label);
+    assert.deepEqual(photos, [photo]);
+    assert.deepEqual(draws, []);
+  });
+}
+
+for (const scenario of favoritePageCases) {
+  Deno.test(scenario.title, async () => {
+    const {
+      config,
+      label,
+      menu,
+      open,
+      initialPhoto,
+      next,
+      idle,
+      last,
+      previous,
+      forged,
+      invalidOrder,
+      deleteMiddle,
+      deleteOldest,
+      deleteNewest,
+      edits,
+      removals,
+      cleared,
+      empty,
+    } = scenario;
+    const {
+      handle,
+      messages,
+      photos,
+      photoEdits,
+      savedRemovals,
+      favoriteEdits,
+      draws,
+      activeCardReads,
+    } = setup(config);
+    for (
+      const update of [
+        menu,
+        open,
+        next,
+        idle,
+        last,
+        previous,
+        forged,
+        invalidOrder,
+        deleteMiddle,
+        deleteOldest,
+        deleteNewest,
+        open,
+        menu,
+      ]
+    ) {
+      assert.equal((await handle(post(update))).status, ok);
+    }
+    const [main, afterLastRemoval, emptyOpen, nextMenu] = messages;
+    assert.ok(main && nextMenu);
+    assert.equal(main.replyMarkup.inline_keyboard.at(-1)?.[0].text, label);
+    assert.notEqual(
+      nextMenu.replyMarkup.inline_keyboard.at(-1)?.[0].text,
+      label,
+    );
+    assert.deepEqual(afterLastRemoval, empty);
+    assert.deepEqual(emptyOpen, empty);
+    assert.deepEqual(photos, [initialPhoto]);
+    assert.deepEqual(photoEdits, edits);
+    assert.deepEqual(savedRemovals, removals);
+    assert.deepEqual(favoriteEdits, [cleared]);
+    assert.deepEqual(draws, []);
+    assert.deepEqual(activeCardReads, []);
+  });
+}
+
+Deno.test("повтор удаления из просмотра после сбоя Telegram открывает ту же соседнюю карту", async () => {
+  const [{ config, deleteMiddle, edits, removals }] = favoritePageCases;
+  const { handle, photoEdits, savedRemovals, photos } = setup({
+    ...config,
+    isFirstPhotoEditAvailable: false,
+  });
+  assert.equal((await handle(post(deleteMiddle))).status, badGateway);
+  assert.equal((await handle(post(deleteMiddle))).status, ok);
+  const [, , , neighbor] = edits;
+  const [removal] = removals;
+  assert.deepEqual(photoEdits, [neighbor, neighbor]);
+  assert.deepEqual(savedRemovals, [removal, removal]);
+  assert.deepEqual(photos, []);
+});
+
+for (const { title, config, open, entries, photo } of favoriteSnapshotCases) {
+  Deno.test(title, async () => {
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const { handle, replaceFavoriteEntries, photos } = setup({
+      ...config,
+      beforeImageRead: () => {
+        started.resolve();
+        return release.promise;
+      },
+    });
+    const pending = handle(post(open));
+    await started.promise;
+    replaceFavoriteEntries(entries);
+    release.resolve();
+    assert.equal((await pending).status, ok);
+    assert.deepEqual(photos, [photo]);
+  });
+}
+
+Deno.test("сохранение во время снятия кнопок оставляет открытым просмотр избранного", async () => {
+  const [{ config, deleteNewest, cleared, concurrentEmpty }] =
+    favoritePageCases;
+  const { favorites: [last] } = config;
+  const { entries, photo } = concurrentEmpty;
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const {
+    handle,
+    replaceFavoriteEntries,
+    messages,
+    favoriteEdits,
+    photoEdits,
+  } = setup({
+    ...config,
+    favorites: [last],
+    beforeFavoriteEdit: () => {
+      started.resolve();
+      return release.promise;
+    },
+  });
+  const pending = handle(post(deleteNewest));
+  await started.promise;
+  replaceFavoriteEntries(entries);
+  release.resolve();
+  assert.equal((await pending).status, ok);
+  assert.deepEqual(favoriteEdits, [cleared]);
+  assert.deepEqual(messages, []);
+  assert.deepEqual(photoEdits, [photo]);
+});
+
+Deno.test("отзыв оригинала во время чтения PNG подавляет просмотр и удаление из старой колоды", async () => {
+  const [, { config, open, deleteMiddle }] = favoritePageCases;
+  const { favoriteDeck: { userId } } = config;
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const { handle, revokeOriginalAccess, photos, photoEdits, savedRemovals } =
+    setup({
+      ...config,
+      beforeImageRead: () => {
+        started.resolve();
+        return release.promise;
+      },
+    });
+  const pending = handle(post(open));
+  await started.promise;
+  revokeOriginalAccess(userId);
+  release.resolve();
+  assert.equal((await pending).status, ok);
+  assert.equal((await handle(post(deleteMiddle))).status, ok);
+  assert.deepEqual(photos, []);
+  assert.deepEqual(photoEdits, []);
+  assert.deepEqual(savedRemovals, []);
+});
 
 for (const scenario of favoriteCardCases) {
   Deno.test(scenario.title, async () => {

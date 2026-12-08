@@ -83,6 +83,7 @@ const testKeyboard = [
 const partialState = {
   remaining: { openness: 0, awareness: 5, engagement: 7 },
   isActiveCardAvailable: false,
+  favoriteCount: 0,
 };
 const partialRandomRow = [{
   text: "🎲 Случайная карта · 12",

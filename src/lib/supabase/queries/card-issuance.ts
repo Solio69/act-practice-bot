@@ -10,23 +10,21 @@ import {
   type IssuedCard,
 } from "../../../types/card-catalog.ts";
 import type { DeckId } from "../../../types/deck.ts";
-import {
-  isBoolean,
-  isRecord,
-  isSafeInteger,
-  isString,
-} from "../../validation.ts";
+import { isBoolean, isRecord, isSafeInteger } from "../../validation.ts";
 import { DECK_ACTION, SUPABASE_RPC_TIMEOUT_MS } from "../constants.ts";
 import { applyDeckAction } from "../deck-access.ts";
 import {
   CAN_DELIVER_DECK_RESPONSE_RPC,
   CARD_ISSUANCE_COPY,
-  CATALOG_CARD_IMAGE_PATTERN,
   READ_ACTIVE_CARD_RPC,
   READ_CARD_MENU_STATE_RPC,
   READ_CARD_RESET_VERSION_RPC,
 } from "./card-issuance.constants.ts";
-import { createCardCatalogClient, createCardImageReader } from "./catalog.ts";
+import {
+  createCardCatalogClient,
+  createCardImageReader,
+  isCatalogImagePath,
+} from "./catalog.ts";
 
 const {
   drawFailed,
@@ -70,12 +68,9 @@ function readIssuedCard(
     isCardCategory(category);
   if (!isExpectedCard) throw new Error(errorMessage);
 
-  const prefix = `${deckId}/${id}/`;
-  const { length: prefixLength } = prefix;
-  const isCardImage = isString(storage_path) &&
-    storage_path.startsWith(prefix) &&
-    CATALOG_CARD_IMAGE_PATTERN.test(storage_path.slice(prefixLength));
-  if (!isCardImage) throw new Error(errorMessage);
+  if (!isCatalogImagePath(storage_path, deckId, id)) {
+    throw new Error(errorMessage);
+  }
   return { deck_id: deckId, id, category, storage_path };
 }
 
@@ -103,13 +98,18 @@ export function createCardIssuanceState(apiUrl: string, key: string) {
         parameters,
       );
       if (error !== null || !isRecord(data)) throw new Error(menuStateFailed);
-      const { remaining, is_active_card_available: isActiveCardAvailable } =
-        data;
-      const isValidActiveFlag = typeof isActiveCardAvailable === "boolean";
-      if (!isValidActiveFlag) throw new Error(menuStateFailed);
+      const {
+        remaining,
+        is_active_card_available: isActiveCardAvailable,
+        favorite_count: favoriteCount,
+      } = data;
+      const isValidMenuSummary = isBoolean(isActiveCardAvailable) &&
+        isCardCount(favoriteCount);
+      if (!isValidMenuSummary) throw new Error(menuStateFailed);
       return {
         remaining: readCardRemaining(remaining, menuStateFailed),
         isActiveCardAvailable,
+        favoriteCount,
       };
     },
     async readActiveCard(

@@ -1,0 +1,2 @@
+export const FAVORITE_SAVE_ORDER_PATTERN = /^[1-9][0-9]{0,18}$/u;
+export const MAX_FAVORITE_SAVE_ORDER = 9_223_372_036_854_775_807n;

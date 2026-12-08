@@ -48,17 +48,20 @@ function readMessageEvent(
   if (isMenuCommand) return { type: MESSAGE_UPDATE_TYPE, userId, command };
 }
 
-function readPhotoAction(photo: unknown, markup: unknown): string | undefined {
+function readPhotoAction(
+  action: string | undefined,
+  photo: unknown,
+  markup: unknown,
+): string | undefined {
   const isPhoto = Array.isArray(photo) && photo.length > 0;
-  if (!isPhoto || !isRecord(markup)) return;
+  if (action === undefined || !isPhoto || !isRecord(markup)) return;
   const { inline_keyboard: keyboard } = markup;
   if (!Array.isArray(keyboard)) return;
-  const [firstRow] = keyboard;
-  if (!Array.isArray(firstRow)) return;
-  const [firstButton] = firstRow;
-  if (!isRecord(firstButton)) return;
-  const { callback_data: action } = firstButton;
-  if (isString(action)) return action;
+  const buttons = keyboard.filter(Array.isArray).flat();
+  const isMatchingAction = buttons.some((button) =>
+    isRecord(button) && button.callback_data === action
+  );
+  if (isMatchingAction) return action;
 }
 
 export function readMenuEvent({
@@ -88,6 +91,6 @@ export function readMenuEvent({
     action,
     messageId,
     messageText,
-    photoAction: readPhotoAction(photo, reply_markup),
+    photoAction: readPhotoAction(action, photo, reply_markup),
   };
 }

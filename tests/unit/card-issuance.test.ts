@@ -15,6 +15,7 @@ const {
   deckId,
   access,
   favorite,
+  favoriteList,
   start,
   menu,
   active,
@@ -34,7 +35,8 @@ const {
   resetCardProgress,
   canDeliverDeckResponse,
 } = createCardIssuanceState(apiUrl, serviceKey);
-const { readFavorite, setFavorite } = createFavoriteState(apiUrl, serviceKey);
+const { readFavorite, setFavorite, readFavorites, removeSavedFavorite } =
+  createFavoriteState(apiUrl, serviceKey);
 
 async function assertRpc<T>(
   expectedRequest: typeof menu.request,
@@ -121,6 +123,31 @@ Deno.test("адаптер избранного отклоняет невалид
       ),
     { message: writeError },
   );
+});
+
+Deno.test("адаптер списка сохраняет точный порядок и проверяет пути колоды", async () => {
+  const {
+    read,
+    remove,
+    removal,
+    response,
+    entries,
+    invalidResponses,
+    readError,
+  } = favoriteList;
+  const load = () => readFavorites(userId, deckId);
+  assert.deepEqual(await assertRpc(read, response, load), entries);
+  assert.deepEqual(await assertRpc(read, [], load), []);
+  assert.equal(await assertRpc(read, null, load), null);
+  assert.equal(
+    await assertRpc(remove, false, () => removeSavedFavorite(removal)),
+    false,
+  );
+  for (const invalid of invalidResponses) {
+    await assert.rejects(() => assertRpc(read, invalid, load), {
+      message: readError,
+    });
+  }
 });
 
 Deno.test("адаптер доступа отклоняет ошибку RPC и ответ, отличный от boolean", async () => {

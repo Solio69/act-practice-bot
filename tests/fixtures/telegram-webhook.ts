@@ -651,12 +651,286 @@ export const categoryRestartCases = deckDrawCases.map(({ deckId }, index) => {
 
 const favoritePhotoMessageId = 87;
 const firstFavoriteUpdateId = 101;
+const favoriteViewCallback = "menu:favorites";
+const favoriteViewLabel = "⭐ Избранное";
+const favoriteViewSeparator = " · ";
+const favoriteViewCounter = 1;
+const favoriteViewUpdateId = 171;
+const favoriteViewPrefix = "favorites";
+const viewRemove = "remove";
+const viewPage = "page";
+const viewIdle = "favorites:idle";
+const previousFavoriteLabel = "◀️";
+const nextFavoriteLabel = "▶️";
+const emptyFavorites = "В избранном пока нет карт";
+const badFavoriteOrder = "9223372036854775808";
+const favoriteViewPageBase = 201;
+const viewRemoveLabel = "☆ Удалить из избранного";
 const favoritePhotoSize = {
   file_id: "synthetic-card-photo",
   width: 720,
   height: 1080,
 };
 const invalidFavoriteAction = "favorite:add:test:bad";
+export const openFavoritesCases = activeCardCases.map(
+  ({ config, first: { card, photo }, show }, index) => {
+    const { deck_id: deckId, id: cardId, storage_path: storagePath } = card;
+    const { callback_query: { message, from } } = show;
+    const { id: chatId } = from;
+    const saveOrder = String(favoriteViewUpdateId + index);
+    const removeCallback =
+      `${favoriteViewPrefix}:${viewRemove}:${deckId}:${saveOrder}:${cardId}`;
+    return {
+      title: `главное меню открывает сохранённую карту колоды ${deckId}`,
+      config: {
+        ...config,
+        activeCard: card,
+        favorites: [{ cardId, storagePath, saveOrder }],
+        favoriteDeck: { userId: chatId, deckId },
+      },
+      label:
+        `${favoriteViewLabel}${favoriteViewSeparator}${favoriteViewCounter}`,
+      menu: {
+        update_id: favoriteViewUpdateId + index,
+        callback_query: { ...show.callback_query, data: back },
+      },
+      open: {
+        update_id: favoriteViewUpdateId + index + 10,
+        callback_query: {
+          ...show.callback_query,
+          data: favoriteViewCallback,
+          message,
+        },
+      },
+      photo: {
+        ...photo,
+        chatId,
+        replyMarkup: {
+          inline_keyboard: [
+            [{ text: viewRemoveLabel, callback_data: removeCallback }],
+            ...cardReplyMarkup.inline_keyboard,
+          ],
+        },
+      },
+    };
+  },
+);
+
+export const favoritePageCases = openFavoritesCases.map((openCase, index) => {
+  const { config, menu, open } = openCase;
+  const { favoriteDeck: { deckId, userId } } = config;
+  const { callback_query: { from, message } } = open;
+  const baseUpdateId = favoriteViewPageBase + index * 20;
+  const favoriteMessage = {
+    ...message,
+    message_id: favoritePhotoMessageId,
+    photo: [favoritePhotoSize],
+  };
+  const { first, next } = activeCardCases[index];
+  const third = drawCases[index * drawButtons.length + 3];
+  const entries = [first, next, third].map(({ card, photo }, offset) => {
+    const { id: cardId, storage_path: storagePath } = card;
+    return {
+      card: { cardId, storagePath, saveOrder: String(baseUpdateId - offset) },
+      photo,
+    };
+  });
+  const [newest, middle, oldest] = entries;
+  const page = (saveOrder: string) =>
+    `${favoriteViewPrefix}:${viewPage}:${deckId}:${saveOrder}`;
+  const removal = ({ cardId, saveOrder }: typeof newest.card) =>
+    `${favoriteViewPrefix}:${viewRemove}:${deckId}:${saveOrder}:${cardId}`;
+  const viewMarkup = (
+    { card }: typeof newest,
+    counter: string,
+    before: string,
+    after: string,
+  ) => ({
+    inline_keyboard: [
+      [
+        { text: previousFavoriteLabel, callback_data: before },
+        { text: counter, callback_data: viewIdle },
+        { text: nextFavoriteLabel, callback_data: after },
+      ],
+      [{ text: viewRemoveLabel, callback_data: removal(card) }],
+      ...cardReplyMarkup.inline_keyboard,
+    ],
+  });
+  const newestPage = viewMarkup(
+    newest,
+    "1 из 3",
+    viewIdle,
+    page(middle.card.saveOrder),
+  );
+  const middlePage = viewMarkup(
+    middle,
+    "2 из 3",
+    page(newest.card.saveOrder),
+    page(oldest.card.saveOrder),
+  );
+  const oldestPage = viewMarkup(
+    oldest,
+    "3 из 3",
+    page(middle.card.saveOrder),
+    viewIdle,
+  );
+  const afterMiddleRemoval = viewMarkup(
+    oldest,
+    "2 из 2",
+    page(newest.card.saveOrder),
+    viewIdle,
+  );
+  const singleView = ({ card }: typeof newest) => ({
+    inline_keyboard: [
+      [{ text: viewRemoveLabel, callback_data: removal(card) }],
+      ...cardReplyMarkup.inline_keyboard,
+    ],
+  });
+  const callbackUpdate = (
+    step: number,
+    data: string,
+    replyMarkup: typeof newestPage,
+  ) => ({
+    update_id: baseUpdateId + step,
+    callback_query: {
+      id: `${callbackId}-favorite-view-${step}`,
+      from,
+      message: { ...favoriteMessage, reply_markup: replyMarkup },
+      data,
+    },
+  });
+  const deleteMiddle = callbackUpdate(5, removal(middle.card), middlePage);
+  const deleteOldest = callbackUpdate(
+    6,
+    removal(oldest.card),
+    afterMiddleRemoval,
+  );
+  const lastView = singleView(newest);
+  const deleteNewest = callbackUpdate(7, removal(newest.card), lastView);
+  const resavedNewest = {
+    ...newest,
+    card: { ...newest.card, saveOrder: String(baseUpdateId + 1) },
+  };
+  const makeOpenPhoto = (
+    entry: typeof newest,
+    replyMarkup: typeof newestPage,
+  ) => ({ ...entry.photo, replyMarkup });
+  const concurrentFavorites = [
+    {
+      title: "пересохранение той же карты",
+      entries: [resavedNewest.card, middle.card, oldest.card],
+      photo: makeOpenPhoto(
+        resavedNewest,
+        viewMarkup(
+          resavedNewest,
+          "1 из 3",
+          viewIdle,
+          page(middle.card.saveOrder),
+        ),
+      ),
+    },
+    {
+      title: "удаление соседней карты",
+      entries: [newest.card, oldest.card],
+      photo: makeOpenPhoto(
+        newest,
+        viewMarkup(newest, "1 из 2", viewIdle, page(oldest.card.saveOrder)),
+      ),
+    },
+    {
+      title: "удаление загружаемой карты",
+      entries: [middle.card, oldest.card],
+      photo: makeOpenPhoto(
+        middle,
+        viewMarkup(middle, "1 из 2", viewIdle, page(oldest.card.saveOrder)),
+      ),
+    },
+  ];
+  const edit = (entry: typeof newest, replyMarkup: typeof newestPage) => ({
+    ...makeOpenPhoto(entry, replyMarkup),
+    messageId: favoritePhotoMessageId,
+  });
+  return {
+    title:
+      `листает и удаляет сохранённые карты колоды ${deckId} в том же сообщении`,
+    config: { ...config, favorites: entries.map(({ card }) => card) },
+    menu,
+    open,
+    initialPhoto: makeOpenPhoto(newest, newestPage),
+    concurrentFavorites,
+    concurrentEmpty: {
+      entries: [oldest.card],
+      photo: edit(oldest, singleView(oldest)),
+    },
+    next: callbackUpdate(1, page(middle.card.saveOrder), newestPage),
+    idle: callbackUpdate(2, viewIdle, middlePage),
+    last: callbackUpdate(3, page(oldest.card.saveOrder), middlePage),
+    previous: callbackUpdate(4, page(middle.card.saveOrder), oldestPage),
+    deleteMiddle,
+    deleteOldest,
+    deleteNewest,
+    forged: callbackUpdate(8, removal(oldest.card), middlePage),
+    invalidOrder: callbackUpdate(9, page(badFavoriteOrder), {
+      inline_keyboard: [[{
+        text: nextFavoriteLabel,
+        callback_data: page(badFavoriteOrder),
+      }]],
+    }),
+    label: `${favoriteViewLabel}${favoriteViewSeparator}3`,
+    cleared: {
+      chatId: userId,
+      messageId: favoritePhotoMessageId,
+      replyMarkup: { inline_keyboard: [] },
+    },
+    empty: {
+      chatId: userId,
+      text: emptyFavorites,
+      replyMarkup: cardReplyMarkup,
+    },
+    edits: [
+      edit(middle, middlePage),
+      edit(oldest, oldestPage),
+      edit(middle, middlePage),
+      edit(oldest, afterMiddleRemoval),
+      edit(newest, lastView),
+    ],
+    removals: [
+      {
+        ...config.favoriteDeck,
+        updateId: deleteMiddle.update_id,
+        cardId: middle.card.cardId,
+        saveOrder: middle.card.saveOrder,
+      },
+      {
+        ...config.favoriteDeck,
+        updateId: deleteOldest.update_id,
+        cardId: oldest.card.cardId,
+        saveOrder: oldest.card.saveOrder,
+      },
+      {
+        ...config.favoriteDeck,
+        updateId: deleteNewest.update_id,
+        cardId: newest.card.cardId,
+        saveOrder: newest.card.saveOrder,
+      },
+    ],
+  };
+});
+
+export const favoriteSnapshotCases = favoritePageCases.flatMap(
+  ({ config, open, concurrentFavorites }) => {
+    const { favoriteDeck: { deckId } } = config;
+    return concurrentFavorites.map(({ title, entries, photo }) => ({
+      title:
+        `просмотр избранного сверяет снимок после PNG: ${deckId}, ${title}`,
+      config,
+      open,
+      entries,
+      photo,
+    }));
+  },
+);
+
 export const favoriteCardCases = categoryRestartCases.map(
   ({ drawConfig, cardPhoto, restart, selectedUpdate }, index) => {
     const { issuedCard: { deck_id: deckId, id, category } } = drawConfig;
