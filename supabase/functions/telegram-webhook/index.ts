@@ -36,15 +36,21 @@ const {
   supabaseUrl,
   supabaseKey,
 );
-const { readFavorite, setFavorite, readFavorites, removeSavedFavorite } =
-  createFavoriteState(
-    supabaseUrl,
-    supabaseKey,
-  );
+const {
+  readFavorite,
+  setFavorite,
+  readFavoriteView,
+  removeSavedFavorite,
+  activateSavedFavorite,
+} = createFavoriteState(
+  supabaseUrl,
+  supabaseKey,
+);
 const {
   sendMessage,
   editMessage,
   editCardPhoto,
+  editCachedCardPhoto,
   editCardKeyboard,
   answerCallback,
   sendCardPhoto,
@@ -64,10 +70,12 @@ Deno.serve(createWebhookHandler({
   readCardImage,
   readFavorite,
   setFavorite,
-  readFavorites,
+  readFavoriteView,
   removeSavedFavorite,
+  activateSavedFavorite,
   sendCardPhoto,
   editCardPhoto,
+  editCachedCardPhoto,
   editCardKeyboard,
   sendMessage,
   editMessage,

@@ -4,6 +4,7 @@ import { cardPngMimeType, cardPngSamples } from "./card-png.ts";
 import { menuReplies, resetReplies } from "./menu.ts";
 import {
   favoriteCardCases,
+  favoritePageCases,
   resetEntries,
   resetPromptMessageId,
 } from "./telegram-webhook.ts";
@@ -60,19 +61,18 @@ export const editRequest = {
 };
 
 const [{ addEdit: favoriteEdit }] = favoriteCardCases;
-const {
-  chatId: favoriteChatId,
-  messageId: favoriteMessageId,
-  replyMarkup: favoriteMarkup,
-} = favoriteEdit;
+const { messageId: favoriteMessageId } = favoriteEdit;
+const keyboardEditBody = (
+  { chatId, messageId, replyMarkup }: {
+    chatId: number;
+    messageId: number;
+    replyMarkup: unknown;
+  },
+) => ({ chat_id: chatId, message_id: messageId, reply_markup: replyMarkup });
 export const favoriteEditRequest = {
   ...favoriteEdit,
   url: `${testBotApiUrl}${editCardKeyboardMethod}`,
-  body: {
-    chat_id: favoriteChatId,
-    message_id: favoriteMessageId,
-    reply_markup: favoriteMarkup,
-  },
+  body: keyboardEditBody(favoriteEdit),
   response: successfulResponse,
 };
 
@@ -115,6 +115,18 @@ export const editPhotoRequest = {
   messageId: favoriteMessageId,
   formFields: editPhotoFormFields,
   fieldNames: [photoFieldName, ...Object.keys(editPhotoFormFields)].sort(),
+};
+
+const [{ activation: { edit: activationEdit } }] = favoritePageCases;
+const { fileId } = activationEdit;
+export const editCachedPhotoRequest = {
+  ...activationEdit,
+  url: editPhotoRequest.url,
+  body: {
+    ...keyboardEditBody(activationEdit),
+    media: { type: "photo", media: fileId },
+  },
+  response: successfulResponse,
 };
 
 export const sendPhotoRejection = {

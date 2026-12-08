@@ -22,9 +22,14 @@ export interface SavedFavorite {
   saveOrder: string;
 }
 
-export interface SavedFavoriteRemoval extends FavoriteCardScope {
+export interface SavedFavoriteAction extends FavoriteCardScope {
   saveOrder: string;
   updateId: number;
+}
+
+export interface FavoriteViewSnapshot {
+  entries: readonly SavedFavorite[];
+  activeCardId: string | null;
 }
 
 export function isFavoriteSaveOrder(value: unknown): value is string {

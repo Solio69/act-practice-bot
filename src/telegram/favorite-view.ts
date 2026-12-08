@@ -12,34 +12,41 @@ import {
   type CardPhoto,
   type MenuMessage,
   renderEmptyFavorites,
+  renderFavoriteKeyboard,
   renderFavoritePhoto,
 } from "../services/menu.ts";
 import type { DeckId } from "../types/deck.ts";
 import type {
-  SavedFavorite,
-  SavedFavoriteRemoval,
+  FavoriteViewSnapshot,
+  SavedFavoriteAction,
 } from "../types/favorite-card.ts";
 
 const { OK, SERVICE_UNAVAILABLE } = HTTP_STATUS;
-const { REMOVE } = FAVORITE_VIEW_ACTION;
+const { REMOVE, ACTIVATE } = FAVORITE_VIEW_ACTION;
 
 type FavoriteViewAction = NonNullable<
   ReturnType<typeof readFavoriteViewAction>
 >;
 export interface FavoriteViewDependencies {
   readCardImage: (path: string) => Promise<Blob>;
-  readFavorites: (
+  readFavoriteView: (
     userId: number,
     deckId: DeckId,
-  ) => Promise<readonly SavedFavorite[] | null>;
+  ) => Promise<FavoriteViewSnapshot | null>;
   removeSavedFavorite: (
-    request: SavedFavoriteRemoval,
+    request: SavedFavoriteAction,
   ) => Promise<boolean | null>;
   sendCardPhoto: (chatId: number, photo: CardPhoto) => Promise<void>;
   editCardPhoto: (
     chatId: number,
     messageId: number,
     photo: CardPhoto,
+  ) => Promise<void>;
+  editCachedCardPhoto: (
+    chatId: number,
+    messageId: number,
+    fileId: string,
+    replyMarkup: CardPhoto["replyMarkup"],
   ) => Promise<void>;
   editCardKeyboard: (
     chatId: number,
@@ -55,19 +62,21 @@ interface ViewRequest {
   updateId: number;
   messageId?: number;
   action?: FavoriteViewAction;
+  photoFileId?: string;
 }
 
 export function createFavoriteViewHandler({
-  readFavorites,
+  readFavoriteView,
   removeSavedFavorite,
   readCardImage,
   sendCardPhoto,
   editCardPhoto,
+  editCachedCardPhoto,
   editCardKeyboard,
   sendMessage,
 }: FavoriteViewDependencies) {
   return async (
-    { userId, deckId, updateId, messageId, action }: ViewRequest,
+    { userId, deckId, updateId, messageId, action, photoFileId }: ViewRequest,
   ) => {
     if (action?.action === REMOVE) {
       const { cardId, saveOrder } = action;
@@ -84,14 +93,31 @@ export function createFavoriteViewHandler({
     }
 
     const readCurrentView = async () => {
-      const entries = await readFavorites(userId, deckId).catch(() =>
+      const current = await readFavoriteView(userId, deckId).catch(() =>
         undefined
       );
-      if (entries === undefined || entries === null) return entries;
-      return { view: selectFavoriteView(entries, action?.saveOrder) };
+      if (current === undefined || current === null) return current;
+      return { view: selectFavoriteView(current, action?.saveOrder) };
     };
 
     let snapshot = await readCurrentView();
+    if (action?.action === ACTIVATE) {
+      if (snapshot === undefined) return SERVICE_UNAVAILABLE;
+      const view = snapshot?.view;
+      const isSameEntry = view?.entry.saveOrder === action.saveOrder &&
+        view.entry.cardId === action.cardId;
+      const isCachedPhoto = photoFileId !== undefined &&
+        messageId !== undefined;
+      if (isSameEntry && isCachedPhoto) {
+        await editCachedCardPhoto(
+          userId,
+          messageId,
+          photoFileId,
+          renderFavoriteKeyboard(deckId, view),
+        );
+      }
+      return OK;
+    }
     let loadedImage: { storagePath: string; file: Blob } | undefined;
     let isKeyboardCleared = messageId === undefined;
     for (let refresh = 0; refresh <= FAVORITE_VIEW_REFRESH_LIMIT; refresh++) {

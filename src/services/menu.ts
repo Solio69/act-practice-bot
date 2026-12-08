@@ -252,11 +252,18 @@ export function renderFavoritePhoto(
   photo: Blob,
   view: FavoriteView,
 ): CardPhoto {
+  return { photo, replyMarkup: renderFavoriteKeyboard(deckId, view) };
+}
+
+export function renderFavoriteKeyboard(
+  deckId: DeckId,
+  view: FavoriteView,
+): CardPhoto["replyMarkup"] {
   const keyboard = [
     ...renderFavoriteViewRows(deckId, view),
     ...renderBackKeyboard(),
   ];
-  return { photo, replyMarkup: { inline_keyboard: keyboard } };
+  return { inline_keyboard: keyboard };
 }
 
 export function renderEmptyFavorites(): MenuMessage {

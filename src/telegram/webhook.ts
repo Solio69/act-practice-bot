@@ -7,6 +7,8 @@ import { readFavoriteAction } from "../services/favorites.ts";
 import {
   FAVORITE_COPY,
   FAVORITE_KEYBOARD_EDIT_ATTEMPTS,
+  FAVORITE_VIEW_ACTION,
+  FAVORITE_VIEW_COPY,
 } from "../services/favorites.constants.ts";
 import {
   MENU_CALLBACK,
@@ -38,6 +40,7 @@ import type { DeckId } from "../types/deck.ts";
 import type {
   FavoriteCardChange,
   FavoriteCardScope,
+  SavedFavoriteAction,
 } from "../types/favorite-card.ts";
 import { EMPTY_STRING, TELEGRAM_COPY } from "./constants.ts";
 import {
@@ -79,6 +82,8 @@ const { resetPrompt } = MENU_COPY;
 const { INTRO, MAIN, HELP } = MENU_SCREEN;
 const { staleReset } = TELEGRAM_COPY;
 const { added, removed } = FAVORITE_COPY;
+const { ACTIVATE } = FAVORITE_VIEW_ACTION;
+const { activated } = FAVORITE_VIEW_COPY;
 const { ACCESS, REGISTER, MENU, TELEGRAM } = START_TIMING_STEP;
 const { FIRST, REPEAT, SUPPRESSED } = START_TIMING_RESULT;
 const encoder = new TextEncoder();
@@ -139,6 +144,9 @@ export interface WebhookDependencies extends FavoriteViewDependencies {
   ) => Promise<number | null>;
   readFavorite: (scope: FavoriteCardScope) => Promise<boolean | null>;
   setFavorite: (change: FavoriteCardChange) => Promise<boolean | null>;
+  activateSavedFavorite: (
+    request: SavedFavoriteAction,
+  ) => Promise<boolean | null>;
   editMessage: (
     chatId: number,
     messageId: number,
@@ -174,10 +182,12 @@ export function createWebhookHandler(
     readCardImage,
     readFavorite,
     setFavorite,
-    readFavorites,
+    readFavoriteView,
     removeSavedFavorite,
+    activateSavedFavorite,
     sendCardPhoto,
     editCardPhoto,
+    editCachedCardPhoto,
     editCardKeyboard,
     sendMessage,
     editMessage,
@@ -191,11 +201,12 @@ export function createWebhookHandler(
   const tryReadMenuState = (userId: number, deckId: DeckId) =>
     readMenuState(userId, deckId).catch(() => undefined);
   const handleFavoriteView = createFavoriteViewHandler({
-    readFavorites,
+    readFavoriteView,
     removeSavedFavorite,
     readCardImage,
     sendCardPhoto,
     editCardPhoto,
+    editCachedCardPhoto,
     editCardKeyboard,
     sendMessage,
   });
@@ -418,8 +429,15 @@ export function createWebhookHandler(
     deckId: DeckId,
     updateId: number,
   ): Promise<Response> {
-    const { userId, queryId, action, messageId, messageText, photoAction } =
-      event;
+    const {
+      userId,
+      queryId,
+      action,
+      messageId,
+      messageText,
+      photoAction,
+      photoFileId,
+    } = event;
     const resetAction = readResetAction(action);
     const isResetPrompt = messageId !== undefined &&
       messageText === resetPrompt;
@@ -436,6 +454,33 @@ export function createWebhookHandler(
     const isOpenFavorites = action === FAVORITES;
     const isValidFavoriteView = viewAction?.deckId === deckId &&
       messageId !== undefined;
+    if (isValidFavoriteView && viewAction.action === ACTIVATE) {
+      if (photoFileId === undefined) {
+        await answerCallback(queryId);
+        return respond(OK);
+      }
+      const { cardId, saveOrder } = viewAction;
+      const result = await activateSavedFavorite({
+        userId,
+        deckId,
+        cardId,
+        saveOrder,
+        updateId,
+      }).catch(() => undefined);
+      return await respondWithCallbackAnswer(queryId, async () => {
+        if (result === undefined) return respond(SERVICE_UNAVAILABLE);
+        if (result !== true) return respond(OK);
+        const status = await handleFavoriteView({
+          userId,
+          deckId,
+          messageId,
+          updateId,
+          action: viewAction,
+          photoFileId,
+        });
+        return respond(status);
+      }, result === true ? activated : undefined);
+    }
     if (isOpenFavorites || isValidFavoriteView) {
       const request = { userId, deckId, updateId };
       return await respondWithCallbackAnswer(queryId, async () => {

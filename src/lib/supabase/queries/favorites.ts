@@ -3,34 +3,42 @@ import type { DeckId } from "../../../types/deck.ts";
 import {
   type FavoriteCardChange,
   type FavoriteCardScope,
+  type FavoriteViewSnapshot,
   isFavoriteSaveOrder,
   type SavedFavorite,
-  type SavedFavoriteRemoval,
+  type SavedFavoriteAction,
 } from "../../../types/favorite-card.ts";
 import { isBoolean, isRecord } from "../../validation.ts";
 import { SUPABASE_RPC_TIMEOUT_MS } from "../constants.ts";
 import { createCardCatalogClient, isCatalogImagePath } from "./catalog.ts";
 import {
+  ACTIVATE_SAVED_FAVORITE_RPC,
   FAVORITE_QUERY_COPY,
   READ_CARD_FAVORITE_RPC,
-  READ_FAVORITES_RPC,
+  READ_FAVORITE_VIEW_RPC,
   REMOVE_SAVED_FAVORITE_RPC,
   SET_CARD_FAVORITE_RPC,
 } from "./favorites.constants.ts";
 
-const { readFailed, saveFailed, listFailed, removeFailed } =
+const { readFailed, saveFailed, listFailed, removeFailed, activateFailed } =
   FAVORITE_QUERY_COPY;
 const favoriteParameters = ({ userId, deckId, cardId }: FavoriteCardScope) => ({
   p_telegram_user_id: userId,
   p_deck_id: deckId,
   p_card_id: cardId,
 });
+const savedFavoriteParameters = (
+  { saveOrder, updateId, ...scope }: SavedFavoriteAction,
+) => ({
+  ...favoriteParameters(scope),
+  p_save_order: saveOrder,
+  p_update_id: updateId,
+});
 
 function readFavoriteList(
   data: unknown,
   deckId: DeckId,
-): SavedFavorite[] | null {
-  if (data === null) return null;
+): SavedFavorite[] {
   if (!Array.isArray(data)) throw new Error(listFailed);
   const entries: SavedFavorite[] = [];
   const cardIds = new Set<string>();
@@ -95,20 +103,32 @@ export function createFavoriteState(url: string, key: string) {
         p_update_id: updateId,
         p_is_favorite: isFavorite,
       }, saveFailed),
-    async readFavorites(userId: number, deckId: DeckId) {
-      const result = await callFavoriteRpc(READ_FAVORITES_RPC, {
+    async readFavoriteView(
+      userId: number,
+      deckId: DeckId,
+    ): Promise<FavoriteViewSnapshot | null> {
+      const result = await callFavoriteRpc(READ_FAVORITE_VIEW_RPC, {
         p_telegram_user_id: userId,
         p_deck_id: deckId,
       }, listFailed);
-      return readFavoriteList(result, deckId);
+      if (result === null) return null;
+      if (!isRecord(result)) throw new Error(listFailed);
+      const { entries, active_card_id: activeCardId } = result;
+      const isActiveId = activeCardId === null || isCatalogCardId(activeCardId);
+      if (!isActiveId) throw new Error(listFailed);
+      return { entries: readFavoriteList(entries, deckId), activeCardId };
     },
-    removeSavedFavorite: (
-      { saveOrder, updateId, ...scope }: SavedFavoriteRemoval,
-    ) =>
-      callFavoriteStatus(REMOVE_SAVED_FAVORITE_RPC, {
-        ...favoriteParameters(scope),
-        p_save_order: saveOrder,
-        p_update_id: updateId,
-      }, removeFailed),
+    removeSavedFavorite: (request: SavedFavoriteAction) =>
+      callFavoriteStatus(
+        REMOVE_SAVED_FAVORITE_RPC,
+        savedFavoriteParameters(request),
+        removeFailed,
+      ),
+    activateSavedFavorite: (request: SavedFavoriteAction) =>
+      callFavoriteStatus(
+        ACTIVATE_SAVED_FAVORITE_RPC,
+        savedFavoriteParameters(request),
+        activateFailed,
+      ),
   };
 }

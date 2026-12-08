@@ -21,6 +21,7 @@ type TelegramMenuEvent = {
   messageId: number | undefined;
   messageText: string | undefined;
   photoAction: string | undefined;
+  photoFileId: string | undefined;
 };
 
 function isPositiveTelegramId(id: unknown): id is number {
@@ -64,6 +65,22 @@ function readPhotoAction(
   if (isMatchingAction) return action;
 }
 
+function readPhotoFileId(photo: unknown): string | undefined {
+  if (!Array.isArray(photo)) return;
+  let largestWidth = 0;
+  let largestFileId: string | undefined;
+  for (const size of photo) {
+    if (!isRecord(size)) continue;
+    const { file_id: fileId, width } = size;
+    const isLargerPhoto = isSafeInteger(width) && width > largestWidth;
+    const isValidFileId = isString(fileId) && fileId.length > 0;
+    if (!isLargerPhoto || !isValidFileId) continue;
+    largestWidth = width;
+    largestFileId = fileId;
+  }
+  return largestFileId;
+}
+
 export function readMenuEvent({
   message,
   callback_query: callback,
@@ -92,5 +109,6 @@ export function readMenuEvent({
     messageId,
     messageText,
     photoAction: readPhotoAction(action, photo, reply_markup),
+    photoFileId: readPhotoFileId(photo),
   };
 }

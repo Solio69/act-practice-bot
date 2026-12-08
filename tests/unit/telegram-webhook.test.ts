@@ -10,7 +10,7 @@ import type {
 import type { DeckId } from "../../src/types/deck.ts";
 import type {
   SavedFavorite,
-  SavedFavoriteRemoval,
+  SavedFavoriteAction,
 } from "../../src/types/favorite-card.ts";
 import {
   menuReplies,
@@ -227,13 +227,15 @@ function setup(
   const photos: (CardPhoto & { chatId: number })[] = [];
   const callbackAnswers: { queryId: string; text?: string }[] = [];
   const favoriteEvents = new Set<number>();
+  const activationEvents = new Set<number>();
+  const favoriteActivations: SavedFavoriteAction[] = [];
   const savedCards = new Set<string>();
   const savedEntries = new Map(favorites.map((card) => [card.saveOrder, card]));
   const replaceFavoriteEntries = (entries: readonly SavedFavorite[]) => {
     savedEntries.clear();
     for (const entry of entries) savedEntries.set(entry.saveOrder, entry);
   };
-  const savedRemovals: SavedFavoriteRemoval[] = [];
+  const savedRemovals: SavedFavoriteAction[] = [];
   const photoEdits: (CardPhoto & { chatId: number; messageId: number })[] = [];
   const favoriteRequests: (MenuEntry & {
     updateId: number;
@@ -245,6 +247,8 @@ function setup(
     messageId: number;
     replyMarkup: CardPhoto["replyMarkup"];
   }[] = [];
+  const cachedPhotoEdits:
+    (typeof favoriteEdits[number] & { fileId: string })[] = [];
   const favoriteKey = (
     { userId, deckId, cardId }: MenuEntry & { cardId: string },
   ) => `${userId}/${deckId}/${cardId}`;
@@ -258,6 +262,23 @@ function setup(
     isFavoriteDeck(userId, deckId) &&
     [...savedEntries.values()].some((card) => card.cardId === cardId);
   const favoriteDependencies = {
+    activateSavedFavorite: (input: SavedFavoriteAction) => {
+      favoriteActivations.push(input);
+      const { deckId, userId, cardId, saveOrder, updateId } = input;
+      const isAvailable = isFavoriteDeck(userId, deckId) &&
+        isFavoriteDeckAllowed(userId, deckId) &&
+        savedEntries.get(saveOrder)?.cardId === cardId;
+      if (!isAvailable) return Promise.resolve(null);
+      if (!activationEvents.has(updateId)) {
+        const selected = drawCases.find(({ card }) =>
+          card.id === cardId &&
+          card.deck_id === deckId
+        );
+        currentActiveCard = selected?.card ?? null;
+        activationEvents.add(updateId);
+      }
+      return Promise.resolve(currentActiveCard?.id === cardId ? true : null);
+    },
     readFavorite: (scope: MenuEntry & { cardId: string }) => {
       if (!isFavoriteDatabaseAvailable) {
         return Promise.reject(new Error(databaseError));
@@ -270,14 +291,17 @@ function setup(
         savedCards.has(favoriteKey(scope)) || hasSavedEntry(scope),
       );
     },
-    readFavorites: (userId: number, deckId: DeckId) => {
+    readFavoriteView: (userId: number, deckId: DeckId) => {
       if (!isFavoriteDeckAllowed(userId, deckId)) return Promise.resolve(null);
       const entries = isFavoriteDeck(userId, deckId)
         ? [...savedEntries.values()]
         : [];
-      return Promise.resolve(entries);
+      const activeCardId = currentActiveCard?.deck_id === deckId
+        ? currentActiveCard.id
+        : null;
+      return Promise.resolve({ entries, activeCardId });
     },
-    removeSavedFavorite: (input: SavedFavoriteRemoval) => {
+    removeSavedFavorite: (input: SavedFavoriteAction) => {
       savedRemovals.push(input);
       const { userId, deckId, cardId, saveOrder } = input;
       const isMatchingEntry = isFavoriteDeck(userId, deckId) &&
@@ -288,6 +312,19 @@ function setup(
     editCardPhoto: (chatId: number, messageId: number, photo: CardPhoto) => {
       photoEdits.push({ chatId, messageId, ...photo });
       const isAvailable = isFirstPhotoEditAvailable || photoEdits.length > 1;
+      return isAvailable
+        ? Promise.resolve()
+        : Promise.reject(new Error(sendError));
+    },
+    editCachedCardPhoto: (
+      chatId: number,
+      messageId: number,
+      fileId: string,
+      replyMarkup: CardPhoto["replyMarkup"],
+    ) => {
+      cachedPhotoEdits.push({ chatId, messageId, fileId, replyMarkup });
+      const isAvailable = isFirstFavoriteEditAvailable ||
+        cachedPhotoEdits.length > 1;
       return isAvailable
         ? Promise.resolve()
         : Promise.reject(new Error(sendError));
@@ -509,6 +546,8 @@ function setup(
     photos,
     favoriteRequests,
     favoriteEdits,
+    favoriteActivations,
+    cachedPhotoEdits,
     savedRemovals,
     photoEdits,
     replaceFavoriteEntries,
@@ -528,6 +567,62 @@ for (const { title, config, label, menu, open, photo } of openFavoritesCases) {
     assert.deepEqual(draws, []);
   });
 }
+
+for (const { config, menu, next, activation } of favoritePageCases) {
+  Deno.test(activation.title, async () => {
+    const { update, request, notice, edit, show, activeFavorite, mismatched } =
+      activation;
+    const {
+      handle,
+      favoriteActivations,
+      favoriteEdits,
+      cachedPhotoEdits,
+      photoEdits,
+      photos,
+      draws,
+      messages,
+      callbackAnswers,
+    } = setup(config);
+    assert.equal((await handle(post(next))).status, ok);
+    assert.equal((await handle(post(mismatched))).status, ok);
+    assert.deepEqual(favoriteActivations, []);
+    assert.equal((await handle(post(menu))).status, ok);
+    assert.equal((await handle(post(update))).status, ok);
+    assert.deepEqual(favoriteActivations, [request]);
+    assert.deepEqual(cachedPhotoEdits, [edit]);
+    assert.deepEqual(favoriteEdits, []);
+    assert.deepEqual(callbackAnswers.filter(({ text }) => text !== undefined), [
+      notice,
+    ]);
+    assert.equal(photoEdits.length, 1);
+    assert.deepEqual(photos, []);
+    assert.equal((await handle(post(show))).status, ok);
+    assert.equal((await handle(post(menu))).status, ok);
+    assert.deepEqual(photos, [activeFavorite]);
+    assert.deepEqual(draws, []);
+    const [before, after] = messages;
+    assert.deepEqual(before, after);
+  });
+}
+
+Deno.test("повтор назначения после отказа Telegram восстанавливает кнопки под тем же фото", async () => {
+  const [
+    { config, activation: { update, request, edit, show, activeFavorite } },
+  ] = favoritePageCases;
+  const { handle, favoriteActivations, cachedPhotoEdits, photoEdits, photos } =
+    setup({
+      ...config,
+      isFirstFavoriteEditAvailable: false,
+    });
+  assert.equal((await handle(post(update))).status, badGateway);
+  assert.equal((await handle(post(update))).status, ok);
+  assert.deepEqual(favoriteActivations, [request, request]);
+  assert.deepEqual(cachedPhotoEdits, [edit, edit]);
+  assert.deepEqual(photoEdits, []);
+  assert.deepEqual(photos, []);
+  assert.equal((await handle(post(show))).status, ok);
+  assert.deepEqual(photos, [activeFavorite]);
+});
 
 for (const scenario of favoritePageCases) {
   Deno.test(scenario.title, async () => {

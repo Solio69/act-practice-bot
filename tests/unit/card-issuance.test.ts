@@ -35,8 +35,13 @@ const {
   resetCardProgress,
   canDeliverDeckResponse,
 } = createCardIssuanceState(apiUrl, serviceKey);
-const { readFavorite, setFavorite, readFavorites, removeSavedFavorite } =
-  createFavoriteState(apiUrl, serviceKey);
+const {
+  readFavorite,
+  setFavorite,
+  readFavoriteView,
+  removeSavedFavorite,
+  activateSavedFavorite,
+} = createFavoriteState(apiUrl, serviceKey);
 
 async function assertRpc<T>(
   expectedRequest: typeof menu.request,
@@ -125,28 +130,60 @@ Deno.test("адаптер избранного отклоняет невалид
   );
 });
 
-Deno.test("адаптер списка сохраняет точный порядок и проверяет пути колоды", async () => {
+Deno.test("адаптер снимка сохраняет точный порядок, активную карту и границы колоды", async () => {
   const {
     read,
     remove,
+    activate,
     removal,
     response,
     entries,
+    activeCardId,
+    invalidActiveCardId,
     invalidResponses,
     readError,
   } = favoriteList;
-  const load = () => readFavorites(userId, deckId);
-  assert.deepEqual(await assertRpc(read, response, load), entries);
-  assert.deepEqual(await assertRpc(read, [], load), []);
+  const load = () => readFavoriteView(userId, deckId);
+  assert.deepEqual(
+    await assertRpc(
+      read,
+      { entries: response, active_card_id: activeCardId },
+      load,
+    ),
+    { entries, activeCardId },
+  );
+  assert.deepEqual(
+    await assertRpc(read, { entries: [], active_card_id: null }, load),
+    { entries: [], activeCardId: null },
+  );
   assert.equal(await assertRpc(read, null, load), null);
   assert.equal(
     await assertRpc(remove, false, () => removeSavedFavorite(removal)),
     false,
   );
+  assert.equal(
+    await assertRpc(activate, true, () => activateSavedFavorite(removal)),
+    true,
+  );
+  assert.equal(
+    await assertRpc(activate, null, () => activateSavedFavorite(removal)),
+    null,
+  );
+  await assert.rejects(
+    () =>
+      assertRpc(read, {
+        entries: response,
+        active_card_id: invalidActiveCardId,
+      }, load),
+    { message: readError },
+  );
   for (const invalid of invalidResponses) {
-    await assert.rejects(() => assertRpc(read, invalid, load), {
-      message: readError,
-    });
+    await assert.rejects(
+      () => assertRpc(read, { entries: invalid, active_card_id: null }, load),
+      {
+        message: readError,
+      },
+    );
   }
 });
 

@@ -58,5 +58,5 @@ Spec Kit. Перед правкой кода прочитай [конститу�
 `fix: 001-example-feature`. Pull request и выпуск выполняет пользователь.
 
 <!-- SPECKIT START -->
-Текущий план фичи [Сброс избранного](specs/020-reset-favorites/plan.md).
+Текущий план фичи [Назначение активной карты из избранного](specs/021-activate-favorite-card/plan.md).
 <!-- SPECKIT END -->

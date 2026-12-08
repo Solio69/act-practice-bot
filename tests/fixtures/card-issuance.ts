@@ -15,8 +15,9 @@ const applyActionRpc = "act_apply_deck_action";
 const readAccessRpc = "act_read_deck_access";
 const readFavoriteRpc = "act_read_card_favorite";
 const setFavoriteRpc = "act_set_card_favorite";
-const readFavoriteListRpc = "act_read_card_favorites";
+const readFavoriteListRpc = "act_read_favorite_view";
 const removeFavoriteRpc = "act_remove_saved_favorite";
+const activateFavoriteRpc = "act_activate_saved_favorite";
 const startAction = "start";
 const drawAction = "draw";
 const restartAction = "restart";
@@ -156,6 +157,11 @@ export const issuanceAdapterCase = {
       p_card_id: cardId,
       p_save_order: saveOrder,
     }),
+    activate: rpcRequest(activateFavoriteRpc, {
+      ...event,
+      p_card_id: cardId,
+      p_save_order: saveOrder,
+    }),
     removal: { userId, deckId: testDeckId, cardId, saveOrder, updateId },
     response: [{
       card_id: cardId,
@@ -163,6 +169,8 @@ export const issuanceAdapterCase = {
       save_order: saveOrder,
     }],
     entries: [{ cardId, storagePath: activeCard.storage_path, saveOrder }],
+    activeCardId: cardId,
+    invalidActiveCardId: invalidFavoriteOrder,
     invalidResponses: [
       [{ card_id: cardId, storage_path: wrongDeckPath, save_order: saveOrder }],
       [{

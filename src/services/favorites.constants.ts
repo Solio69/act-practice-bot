@@ -7,6 +7,7 @@ const { REMOVE } = FAVORITE_ACTION;
 export const FAVORITE_VIEW_PREFIX = "favorites";
 export const FAVORITE_VIEW_ACTION = {
   PAGE: "page",
+  ACTIVATE: "activate",
   REMOVE,
   IDLE: `${FAVORITE_VIEW_PREFIX}${MENU_CALLBACK_SEPARATOR}idle`,
 } as const;
@@ -17,6 +18,9 @@ export const FAVORITE_VIEW_COPY = {
   empty: "В избранном пока нет карт",
   previous: "◀️",
   next: "▶️",
+  activate: "🃏 Сделать активной",
+  alreadyActive: "✓ Уже активна",
+  activated: "Карта стала активной",
   position: (index: number, total: number) => `${index} из ${total}`,
 } as const;
 export const FAVORITE_KEYBOARD_EDIT_ATTEMPTS = 2;

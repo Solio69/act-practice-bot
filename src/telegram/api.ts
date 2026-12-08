@@ -107,6 +107,19 @@ export function createTelegramBotApi(token: string) {
       form.set(MEDIA, JSON.stringify(BOT_API_PHOTO_MEDIA));
       await request(EDIT_MESSAGE_MEDIA, form);
     },
+    async editCachedCardPhoto(
+      chatId: number,
+      messageId: number,
+      fileId: string,
+      replyMarkup: CardPhoto["replyMarkup"],
+    ) {
+      await request(EDIT_MESSAGE_MEDIA, {
+        chat_id: chatId,
+        message_id: messageId,
+        media: { ...BOT_API_PHOTO_MEDIA, media: fileId },
+        reply_markup: replyMarkup,
+      });
+    },
     async editMessage(
       chatId: number,
       messageId: number,

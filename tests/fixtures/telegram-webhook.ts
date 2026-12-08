@@ -658,6 +658,10 @@ const favoriteViewCounter = 1;
 const favoriteViewUpdateId = 171;
 const favoriteViewPrefix = "favorites";
 const viewRemove = "remove";
+const viewActivate = "activate";
+const activateFavoriteLabel = "🃏 Сделать активной";
+const favoriteAlreadyActiveLabel = "✓ Уже активна";
+const favoriteActivationNotice = "Карта стала активной";
 const viewPage = "page";
 const viewIdle = "favorites:idle";
 const previousFavoriteLabel = "◀️";
@@ -666,10 +670,30 @@ const emptyFavorites = "В избранном пока нет карт";
 const badFavoriteOrder = "9223372036854775808";
 const favoriteViewPageBase = 201;
 const viewRemoveLabel = "☆ Удалить из избранного";
+const favoriteActivationRow = (
+  deckId: typeof testDeckId | typeof originalDeckId,
+  cardId: string,
+  saveOrder: string,
+  isActive: boolean,
+) => {
+  const action =
+    `${favoriteViewPrefix}:${viewActivate}:${deckId}:${saveOrder}:${cardId}` as const;
+  return [
+    {
+      text: isActive ? favoriteAlreadyActiveLabel : activateFavoriteLabel,
+      callback_data: isActive ? viewIdle : action,
+    } as const,
+  ];
+};
 const favoritePhotoSize = {
   file_id: "synthetic-card-photo",
   width: 720,
   height: 1080,
+};
+const favoriteThumbnail = {
+  file_id: "synthetic-card-thumbnail",
+  width: 90,
+  height: 135,
 };
 const invalidFavoriteAction = "favorite:add:test:bad";
 export const openFavoritesCases = activeCardCases.map(
@@ -707,6 +731,7 @@ export const openFavoritesCases = activeCardCases.map(
         chatId,
         replyMarkup: {
           inline_keyboard: [
+            favoriteActivationRow(deckId, cardId, saveOrder, true),
             [{ text: viewRemoveLabel, callback_data: removeCallback }],
             ...cardReplyMarkup.inline_keyboard,
           ],
@@ -724,7 +749,7 @@ export const favoritePageCases = openFavoritesCases.map((openCase, index) => {
   const favoriteMessage = {
     ...message,
     message_id: favoritePhotoMessageId,
-    photo: [favoritePhotoSize],
+    photo: [favoritePhotoSize, favoriteThumbnail],
   };
   const { first, next } = activeCardCases[index];
   const third = drawCases[index * drawButtons.length + 3];
@@ -737,22 +762,36 @@ export const favoritePageCases = openFavoritesCases.map((openCase, index) => {
   });
   const [newest, middle, oldest] = entries;
   const page = (saveOrder: string) =>
-    `${favoriteViewPrefix}:${viewPage}:${deckId}:${saveOrder}`;
+    `${favoriteViewPrefix}:${viewPage}:${deckId}:${saveOrder}` as const;
   const removal = ({ cardId, saveOrder }: typeof newest.card) =>
-    `${favoriteViewPrefix}:${viewRemove}:${deckId}:${saveOrder}:${cardId}`;
+    `${favoriteViewPrefix}:${viewRemove}:${deckId}:${saveOrder}:${cardId}` as const;
+  const removalRow = (card: typeof newest.card) => [
+    {
+      text: viewRemoveLabel,
+      callback_data: removal(card),
+    } as const,
+  ];
+  const activation = ({ cardId, saveOrder }: typeof newest.card) =>
+    `${favoriteViewPrefix}:${viewActivate}:${deckId}:${saveOrder}:${cardId}`;
   const viewMarkup = (
     { card }: typeof newest,
     counter: string,
-    before: string,
-    after: string,
+    before: ReturnType<typeof page> | typeof viewIdle,
+    after: ReturnType<typeof page> | typeof viewIdle,
   ) => ({
     inline_keyboard: [
       [
-        { text: previousFavoriteLabel, callback_data: before },
-        { text: counter, callback_data: viewIdle },
-        { text: nextFavoriteLabel, callback_data: after },
+        { text: previousFavoriteLabel, callback_data: before } as const,
+        { text: counter, callback_data: viewIdle } as const,
+        { text: nextFavoriteLabel, callback_data: after } as const,
       ],
-      [{ text: viewRemoveLabel, callback_data: removal(card) }],
+      favoriteActivationRow(
+        deckId,
+        card.cardId,
+        card.saveOrder,
+        card.cardId === newest.card.cardId,
+      ),
+      removalRow(card),
       ...cardReplyMarkup.inline_keyboard,
     ],
   });
@@ -782,7 +821,13 @@ export const favoritePageCases = openFavoritesCases.map((openCase, index) => {
   );
   const singleView = ({ card }: typeof newest) => ({
     inline_keyboard: [
-      [{ text: viewRemoveLabel, callback_data: removal(card) }],
+      favoriteActivationRow(
+        deckId,
+        card.cardId,
+        card.saveOrder,
+        card.cardId === newest.card.cardId,
+      ),
+      removalRow(card),
       ...cardReplyMarkup.inline_keyboard,
     ],
   });
@@ -807,6 +852,26 @@ export const favoritePageCases = openFavoritesCases.map((openCase, index) => {
   );
   const lastView = singleView(newest);
   const deleteNewest = callbackUpdate(7, removal(newest.card), lastView);
+  const [middlePager, , ...middleActions] = middlePage.inline_keyboard;
+  const activateMiddle = callbackUpdate(
+    10,
+    activation(middle.card),
+    middlePage,
+  );
+  const mismatchedActivation = callbackUpdate(
+    11,
+    activation(oldest.card),
+    middlePage,
+  );
+  const activeFavorite = {
+    ...next.photo,
+    replyMarkup: {
+      inline_keyboard: [
+        [favoriteButton(deckId, middle.card.cardId, true)],
+        ...cardReplyMarkup.inline_keyboard,
+      ],
+    },
+  };
   const resavedNewest = {
     ...newest,
     card: { ...newest.card, saveOrder: String(baseUpdateId + 1) },
@@ -869,6 +934,40 @@ export const favoritePageCases = openFavoritesCases.map((openCase, index) => {
     deleteMiddle,
     deleteOldest,
     deleteNewest,
+    activation: {
+      title: `назначает карту из избранного колоды ${deckId} без замены PNG`,
+      update: activateMiddle,
+      mismatched: mismatchedActivation,
+      notice: {
+        queryId: activateMiddle.callback_query.id,
+        text: favoriteActivationNotice,
+      },
+      request: {
+        ...config.favoriteDeck,
+        cardId: middle.card.cardId,
+        saveOrder: middle.card.saveOrder,
+        updateId: activateMiddle.update_id,
+      },
+      edit: {
+        chatId: userId,
+        messageId: favoritePhotoMessageId,
+        fileId: favoritePhotoSize.file_id,
+        replyMarkup: {
+          inline_keyboard: [
+            middlePager,
+            [
+              {
+                text: favoriteAlreadyActiveLabel,
+                callback_data: viewIdle,
+              } as const,
+            ],
+            ...middleActions,
+          ],
+        },
+      },
+      show: activeCardCases[index].show,
+      activeFavorite,
+    },
     forged: callbackUpdate(8, removal(oldest.card), middlePage),
     invalidOrder: callbackUpdate(9, page(badFavoriteOrder), {
       inline_keyboard: [[{

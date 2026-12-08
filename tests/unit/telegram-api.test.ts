@@ -6,6 +6,7 @@ import {
   createTelegramBotApi,
 } from "../../src/telegram/api.ts";
 import {
+  editCachedPhotoRequest,
   editPhotoRequest,
   editRejections,
   editRequest,
@@ -146,6 +147,15 @@ Deno.test("бот заменяет PNG в прежнем сообщении че
     new FormData(),
     signal,
     () => Promise.resolve(Response.json(body, { status })),
+  );
+});
+
+Deno.test("назначение использует то же фото Telegram и отправляет связанную клавиатуру без загрузки", async () => {
+  const { chatId, messageId, fileId, replyMarkup } = editCachedPhotoRequest;
+  const { editCachedCardPhoto } = createTelegramBotApi(testBotToken);
+  await assertBotApiRequest(
+    editCachedPhotoRequest,
+    () => editCachedCardPhoto(chatId, messageId, fileId, replyMarkup),
   );
 });
 

@@ -1,8 +1,8 @@
 import { isCatalogCardId } from "../types/card-catalog.ts";
 import { DECK_ID, type DeckId } from "../types/deck.ts";
 import {
+  type FavoriteViewSnapshot,
   isFavoriteSaveOrder,
-  type SavedFavorite,
 } from "../types/favorite-card.ts";
 import {
   FAVORITE_COPY,
@@ -13,12 +13,13 @@ import {
 import { MENU_CALLBACK_SEPARATOR } from "./menu.constants.ts";
 
 const { ORIGINAL, TEST } = DECK_ID;
-const { PAGE, REMOVE, IDLE } = FAVORITE_VIEW_ACTION;
-const { previous, next, position } = FAVORITE_VIEW_COPY;
+const { PAGE, REMOVE, ACTIVATE, IDLE } = FAVORITE_VIEW_ACTION;
+const { previous, next, position, activate, alreadyActive } =
+  FAVORITE_VIEW_COPY;
 const { remove } = FAVORITE_COPY;
 const separator = MENU_CALLBACK_SEPARATOR;
 
-type ViewAction = typeof PAGE | typeof REMOVE;
+type ViewAction = typeof PAGE | typeof REMOVE | typeof ACTIVATE;
 type ViewCallbackBase =
   `${typeof FAVORITE_VIEW_PREFIX}${typeof separator}${ViewAction}${typeof separator}${DeckId}${typeof separator}${string}`;
 export type FavoriteViewCallback = ViewCallbackBase | typeof IDLE;
@@ -43,13 +44,14 @@ export function readFavoriteViewAction(data: string | undefined) {
   if (action === PAGE && cardId === undefined) {
     return { action, deckId, saveOrder };
   }
-  if (action === REMOVE && isCatalogCardId(cardId)) {
+  const isCardAction = action === REMOVE || action === ACTIVATE;
+  if (isCardAction && isCatalogCardId(cardId)) {
     return { action, deckId, saveOrder, cardId };
   }
 }
 
 export function selectFavoriteView(
-  entries: readonly SavedFavorite[],
+  { entries, activeCardId }: FavoriteViewSnapshot,
   saveOrder?: string,
 ) {
   const requestedOrder = saveOrder === undefined
@@ -64,6 +66,7 @@ export function selectFavoriteView(
   if (entry === undefined) return;
   return {
     entry,
+    isActive: entry.cardId === activeCardId,
     total,
     position: index + 1,
     previousOrder: entries[index - 1]?.saveOrder,
@@ -75,6 +78,7 @@ export type FavoriteView = NonNullable<ReturnType<typeof selectFavoriteView>>;
 
 export function renderFavoriteViewRows(deckId: DeckId, {
   entry: { cardId, saveOrder },
+  isActive,
   total,
   position: index,
   previousOrder,
@@ -86,18 +90,22 @@ export function renderFavoriteViewRows(deckId: DeckId, {
       ? IDLE
       : viewCallback(PAGE, deckId, order),
   });
-  const removeAction = viewCallback(REMOVE, deckId, saveOrder);
+  const cardAction = (action: typeof REMOVE | typeof ACTIVATE) =>
+    `${viewCallback(action, deckId, saveOrder)}${separator}${cardId}` as const;
+  const activeRow = [{
+    text: isActive ? alreadyActive : activate,
+    callback_data: isActive ? IDLE : cardAction(ACTIVATE),
+  }];
   const removeRow = [{
     text: remove,
-    callback_data: `${removeAction}${separator}${cardId}` as const,
+    callback_data: cardAction(REMOVE),
   }];
-  if (total === 1) return [removeRow];
-  return [
-    [
-      page(previous, previousOrder),
-      page(position(index, total), undefined),
-      page(next, nextOrder),
-    ],
-    removeRow,
+  const actionRows = [activeRow, removeRow];
+  if (total === 1) return actionRows;
+  const navigationRow = [
+    page(previous, previousOrder),
+    page(position(index, total), undefined),
+    page(next, nextOrder),
   ];
+  return [navigationRow, ...actionRows];
 }
