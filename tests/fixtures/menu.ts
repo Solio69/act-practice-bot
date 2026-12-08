@@ -2,15 +2,12 @@ import type { MenuMessage } from "../../src/services/menu.ts";
 
 type InlineKeyboard = MenuMessage["replyMarkup"]["inline_keyboard"];
 
-const ownerId = 111222333;
-const otherUserId = 444555666;
 export const originalDeckId = "original";
 export const testDeckId = "test";
 
 export const deckCases = [
-  { telegramUserId: ownerId, ownerId, expected: originalDeckId },
-  { telegramUserId: otherUserId, ownerId, expected: testDeckId },
-  { telegramUserId: ownerId, ownerId: undefined, expected: testDeckId },
+  { useOriginalDeck: true, expected: originalDeckId },
+  { useOriginalDeck: false, expected: testDeckId },
 ] as const;
 
 const intro = "intro";
@@ -72,20 +69,52 @@ const backButton = "🏠 Главное меню";
 
 const originalKeyboard = [
   [{ text: originalRandomButton, callback_data: drawRandom }],
-  [
-    { text: `${originalOpennessLabel} · 21`, callback_data: drawOpenness },
-    { text: `${originalAwarenessLabel} · 19`, callback_data: drawAwareness },
-    { text: `${originalEngagementLabel} · 15`, callback_data: drawEngagement },
-  ],
+  [{ text: `${originalOpennessLabel} · 21`, callback_data: drawOpenness }],
+  [{ text: `${originalAwarenessLabel} · 19`, callback_data: drawAwareness }],
+  [{ text: `${originalEngagementLabel} · 15`, callback_data: drawEngagement }],
 ] satisfies InlineKeyboard;
 const testKeyboard = [
   [{ text: testRandomButton, callback_data: drawRandom }],
-  [
-    { text: `${testOpennessLabel} · 8`, callback_data: drawOpenness },
-    { text: `${testAwarenessLabel} · 8`, callback_data: drawAwareness },
-    { text: `${testEngagementLabel} · 8`, callback_data: drawEngagement },
-  ],
+  [{ text: `${testOpennessLabel} · 8`, callback_data: drawOpenness }],
+  [{ text: `${testAwarenessLabel} · 8`, callback_data: drawAwareness }],
+  [{ text: `${testEngagementLabel} · 8`, callback_data: drawEngagement }],
 ] satisfies InlineKeyboard;
+
+const partialState = {
+  remaining: { openness: 0, awareness: 5, engagement: 7 },
+  isActiveCardAvailable: false,
+};
+const partialRandomRow = [{
+  text: "🎲 Случайная карта · 12",
+  callback_data: drawRandom,
+}];
+export const menuStockCases = {
+  [originalDeckId]: {
+    deckId: originalDeckId,
+    screen: main,
+    state: partialState,
+    keyboard: [
+      partialRandomRow,
+      [{ text: `${originalOpennessLabel} · 0`, callback_data: drawOpenness }],
+      [{ text: `${originalAwarenessLabel} · 5`, callback_data: drawAwareness }],
+      [{
+        text: `${originalEngagementLabel} · 7`,
+        callback_data: drawEngagement,
+      }],
+    ],
+  },
+  [testDeckId]: {
+    deckId: testDeckId,
+    screen: main,
+    state: partialState,
+    keyboard: [
+      partialRandomRow,
+      [{ text: `${testOpennessLabel} · 0`, callback_data: drawOpenness }],
+      [{ text: `${testAwarenessLabel} · 5`, callback_data: drawAwareness }],
+      [{ text: `${testEngagementLabel} · 7`, callback_data: drawEngagement }],
+    ],
+  },
+} as const;
 const mainMenu = `${menuTitle}\nВыберите, как получить практику.`;
 const helpKeyboard = [[{
   text: backButton,
@@ -135,6 +164,7 @@ const testHelpMenu = {
 
 export const menuReplies = {
   mainMenu,
+  originalMainMenu,
   testMainMenu,
   originalOnboarding,
   testOnboarding,
@@ -147,7 +177,10 @@ const resetConfirm = "menu:reset:confirm";
 export const resetCallbacks = {
   cancel: resetCancel,
   confirm: resetConfirm,
-  versionedConfirm: `${resetConfirm}:${resetVersion}`,
+  legacyWithVersion: `${resetConfirm}:${resetVersion}`,
+  withoutEntry: `${resetConfirm}:${testDeckId}`,
+  versionedConfirm: `${resetConfirm}:${testDeckId}:${resetVersion}`,
+  originalVersionedConfirm: `${resetConfirm}:${originalDeckId}:${resetVersion}`,
 };
 const resetPromptText =
   "Сбросить прогресс?\nВся колода снова будет доступна. Бот сбросит активную карту и очистит избранное.";
@@ -174,7 +207,7 @@ export const resetReplies = {
     replyMarkup: {
       inline_keyboard: [[
         resetCancelButton,
-        { text: resetConfirmLabel, callback_data: resetConfirm },
+        { text: resetConfirmLabel, callback_data: resetCallbacks.withoutEntry },
       ]],
     },
   },
@@ -185,6 +218,15 @@ export const resetReplies = {
     text: `${resetDone}\n\n${onboarding}`,
   },
 };
+
+export const resetPromptCases = ([testDeckId, originalDeckId] as const).flatMap(
+  (
+    deckId,
+  ) => [
+    { deckId, version: null },
+    { deckId, version: resetVersion },
+  ],
+);
 
 const introCases = [
   {
@@ -232,6 +274,11 @@ export const menuScenarioCases = [
     cases: helpCases,
   },
 ] as const;
+
+type MenuCase = (typeof menuScenarioCases)[number]["cases"][number];
+export const menuCases = menuScenarioCases.flatMap<MenuCase>(({ cases }) =>
+  cases
+);
 
 export const drawCallbacks = [
   drawRandom,

@@ -1,4 +1,5 @@
 import { HELP_COMMAND } from "../telegram/protocol.ts";
+import { CARD_CATEGORY, type CardCategory } from "../types/card-catalog.ts";
 import { DECK_ID } from "../types/deck.ts";
 
 export const MENU_SCREEN = {
@@ -9,6 +10,7 @@ export const MENU_SCREEN = {
 
 export const MENU_CALLBACK = {
   BACK: "menu:back",
+  ACTIVE_CARD: "menu:active-card",
   RESET_CANCEL: "menu:reset:cancel",
   RESET_CONFIRM: "menu:reset:confirm",
   DRAW_RANDOM: "menu:draw:random",
@@ -18,10 +20,26 @@ export const MENU_CALLBACK = {
 } as const;
 
 const { ORIGINAL, TEST } = DECK_ID;
+const { OPENNESS, AWARENESS, ENGAGEMENT } = CARD_CATEGORY;
 const { RESET_CONFIRM } = MENU_CALLBACK;
 const { DRAW_RANDOM, DRAW_OPENNESS, DRAW_AWARENESS, DRAW_ENGAGEMENT } =
   MENU_CALLBACK;
-export const MENU_RESET_CONFIRM_PREFIX = `${RESET_CONFIRM}:` as const;
+export const MENU_CALLBACK_SEPARATOR = ":";
+export const MENU_RESET_CONFIRM_PREFIX =
+  `${RESET_CONFIRM}${MENU_CALLBACK_SEPARATOR}` as const;
+export const LEGACY_RESET_CONFIRM_ACTION = {
+  type: RESET_CONFIRM,
+  deckId: null,
+  entryVersion: null,
+} as const;
+export const MENU_RESTART_CATEGORY_PREFIX = "menu:restart:";
+export const MENU_RESTART_CATEGORY_ACTIONS: ReadonlyMap<string, CardCategory> =
+  new Map(
+    Object.values(CARD_CATEGORY).map((category) => [
+      `${MENU_RESTART_CATEGORY_PREFIX}${category}`,
+      category,
+    ]),
+  );
 export const MENU_ENTRY_VERSION_PATTERN =
   /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 
@@ -35,6 +53,13 @@ export const MENU_LAYOUT = {
 
 const { lineBreak } = MENU_LAYOUT;
 const menuTitle = "Карты ACT";
+const activeCard = "🃏 Активная карта";
+
+export const MENU_CARD_COUNT_RULES = new Intl.PluralRules("ru");
+export const MENU_CARD_COUNT_FORMS = new Map<Intl.LDMLPluralRule, string>([
+  ["one", "карта"],
+  ["few", "карты"],
+]);
 
 export const MENU_COPY = {
   intro: [
@@ -51,7 +76,16 @@ export const MENU_COPY = {
   resetCancelled: "Сброс отменён",
   resetConfirmed: "Прогресс сброшен.",
   randomCard: "🎲 Случайная карта",
+  activeCard,
+  restartCategory: "🔄 Начать категорию заново",
+  categoryExhausted: (name: string) =>
+    `Все карты категории «${name}» получены.`,
+  categoryRestarted: (name: string) => `Категория «${name}» начата заново.`,
+  categoryStockRestored: (count: number, word: string) =>
+    `В ней снова ${count} ${word}.`,
+  cardCountDefaultForm: "карт",
   returnToMain: "🏠 Главное меню",
+  unknownCategory: "Категория карты отсутствует в настройках меню.",
   aboutActTitle: "Что такое ACT",
   aboutActNamePrefix: "Полное название ",
   aboutActFullName: "ACT (Acceptance and Commitment Therapy)",
@@ -62,13 +96,14 @@ export const MENU_COPY = {
     "В колоде три группы практик. У каждой группы свой вопрос.",
   ],
   aboutActClosing:
-    "В главном меню нажми «Случайная карта» или выбери одну из трёх категорий. Прочитай практику и попробуй её в подходящий момент дня. Чтобы вернуться к ней позже, нажми «🃏 Активная карта».",
+    `В главном меню нажми «Случайная карта» или выбери одну из трёх категорий. Прочитай практику и попробуй её в подходящий момент дня. Чтобы вернуться к ней позже, нажми «${activeCard}».`,
 } as const;
 
 const awarenessCircle = "🔵";
 
 export const MENU_CATEGORIES = [
   {
+    category: OPENNESS,
     callback: DRAW_OPENNESS,
     question: "«Как я отношусь к себе, когда мне трудно?»",
     description:
@@ -79,6 +114,7 @@ export const MENU_CATEGORIES = [
     },
   },
   {
+    category: AWARENESS,
     callback: DRAW_AWARENESS,
     question: "«Что я обычно делаю в такие моменты?»",
     description:
@@ -89,6 +125,7 @@ export const MENU_CATEGORIES = [
     },
   },
   {
+    category: ENGAGEMENT,
     callback: DRAW_ENGAGEMENT,
     question: "«Что мне важно и как это проявляется в моих поступках?»",
     description:
@@ -100,7 +137,15 @@ export const MENU_CATEGORIES = [
   },
 ] as const;
 
-export const MENU_DRAW_CALLBACKS: ReadonlySet<string> = new Set([
-  DRAW_RANDOM,
-  ...MENU_CATEGORIES.map(({ callback }) => callback),
-]);
+export const MENU_CATEGORIES_BY_ID: ReadonlyMap<
+  CardCategory,
+  (typeof MENU_CATEGORIES)[number]
+> = new Map(MENU_CATEGORIES.map((entry) => [entry.category, entry]));
+
+export const MENU_DRAW_ACTIONS: ReadonlyMap<string, CardCategory | null> =
+  new Map<string, CardCategory | null>([
+    [DRAW_RANDOM, null],
+    ...MENU_CATEGORIES.map(({ callback, category }) =>
+      [callback, category] as const
+    ),
+  ]);

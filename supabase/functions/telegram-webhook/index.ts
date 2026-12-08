@@ -1,13 +1,13 @@
 import { createMenuState } from "../../../src/lib/supabase/admin.ts";
 import { SUPABASE_ENV } from "../../../src/lib/supabase/constants.ts";
+import { createCardIssuanceState } from "../../../src/lib/supabase/queries/card-issuance.ts";
 import { createTelegramBotApi } from "../../../src/telegram/api.ts";
 import { TELEGRAM_COPY } from "../../../src/telegram/constants.ts";
 import { TELEGRAM_ENV } from "../../../src/telegram/protocol.ts";
-import { parseTelegramOwnerId } from "../../../src/telegram/updates.ts";
 import { createWebhookHandler } from "../../../src/telegram/webhook.ts";
 
 const { URL, SERVICE_ROLE_KEY } = SUPABASE_ENV;
-const { BOT_TOKEN, OWNER_ID, WEBHOOK_SECRET } = TELEGRAM_ENV;
+const { BOT_TOKEN, WEBHOOK_SECRET } = TELEGRAM_ENV;
 const { missingEnvironmentVariable } = TELEGRAM_COPY;
 
 function requiredEnv(name: string): string {
@@ -16,20 +16,41 @@ function requiredEnv(name: string): string {
   return value;
 }
 
-const { registerStart, readStartVersion, resetStart } = createMenuState(
-  requiredEnv(URL),
-  requiredEnv(SERVICE_ROLE_KEY),
+const supabaseUrl = requiredEnv(URL);
+const supabaseKey = requiredEnv(SERVICE_ROLE_KEY);
+const { registerStart, readDeckAccess } = createMenuState(
+  supabaseUrl,
+  supabaseKey,
 );
-const { sendMessage, editMessage, answerCallback } = createTelegramBotApi(
-  requiredEnv(BOT_TOKEN),
+const {
+  readMenuState,
+  readActiveCard,
+  readResetVersion,
+  resetCardProgress,
+  canDeliverDeckResponse,
+  drawCard,
+  restartCategory,
+  readCardImage,
+} = createCardIssuanceState(
+  supabaseUrl,
+  supabaseKey,
 );
+const { sendMessage, editMessage, answerCallback, sendCardPhoto } =
+  createTelegramBotApi(requiredEnv(BOT_TOKEN));
 
 Deno.serve(createWebhookHandler({
   secret: requiredEnv(WEBHOOK_SECRET),
-  ownerId: parseTelegramOwnerId(Deno.env.get(OWNER_ID)),
+  readDeckAccess,
   registerStart,
-  readStartVersion,
-  resetStart,
+  readResetVersion,
+  resetCardProgress,
+  readMenuState,
+  readActiveCard,
+  canDeliverDeckResponse,
+  drawCard,
+  restartCategory,
+  readCardImage,
+  sendCardPhoto,
   sendMessage,
   editMessage,
   answerCallback,

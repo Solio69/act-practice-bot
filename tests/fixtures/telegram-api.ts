@@ -1,4 +1,6 @@
 import { HTTP_STATUS } from "../../src/lib/http.ts";
+
+import { cardPngMimeType, cardPngSamples } from "./card-png.ts";
 import { menuReplies, resetReplies } from "./menu.ts";
 import { resetEntries, resetPromptMessageId } from "./telegram-webhook.ts";
 import { expectedBotApiMethod, testBotApiUrl } from "./telegram.ts";
@@ -10,7 +12,8 @@ const { userId: chatId } = test;
 const { confirmed: message } = resetReplies;
 const { text, replyMarkup } = message;
 const { testHelpMenu } = menuReplies;
-const { text: helpText, replyMarkup: helpReplyMarkup, entities } = testHelpMenu;
+const { text: helpText, replyMarkup: returnToMainMarkup, entities } =
+  testHelpMenu;
 const editMessageUrl = `${testBotApiUrl}${EDIT_MESSAGE_TEXT}`;
 const body = {
   chat_id: chatId,
@@ -29,6 +32,17 @@ const notModified = {
   description: notModifiedDescription,
 };
 const successfulResponse = { ok: true };
+const sendPhotoMethod = "sendPhoto";
+const photoUrl = `${testBotApiUrl}${sendPhotoMethod}`;
+const { initial } = cardPngSamples;
+const { bytes, photo } = initial;
+const photoFileName = "card.png";
+const photoFieldName = "photo";
+const photoFormFields = {
+  chat_id: String(chatId),
+  reply_markup: JSON.stringify(returnToMainMarkup),
+};
+const photoRejectionDescription = `Failed to send photo through ${photoUrl}`;
 
 export const editRequest = {
   chatId,
@@ -46,10 +60,31 @@ export const sendHelpRequest = {
   body: {
     chat_id: chatId,
     text: helpText,
-    reply_markup: helpReplyMarkup,
+    reply_markup: returnToMainMarkup,
     entities,
   },
   response: successfulResponse,
+};
+
+export const sendPhotoRequest = {
+  chatId,
+  message: {
+    photo,
+    replyMarkup: returnToMainMarkup,
+  },
+  url: photoUrl,
+  formFields: photoFormFields,
+  fieldNames: [photoFieldName, ...Object.keys(photoFormFields)].sort(),
+  fileName: photoFileName,
+  fileType: cardPngMimeType,
+  fileBytes: bytes,
+  response: successfulResponse,
+};
+
+export const sendPhotoRejection = {
+  message: rejectedMessage,
+  status: BAD_REQUEST,
+  response: { ...notModified, description: photoRejectionDescription },
 };
 
 export const unchangedEditResponse = {

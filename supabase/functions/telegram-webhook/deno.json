@@ -1,6 +1,7 @@
 {
   "nodeModulesDir": "none",
   "imports": {
-    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.101.1"
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.101.1",
+    "fast-png": "npm:fast-png@8.0.0"
   }
 }

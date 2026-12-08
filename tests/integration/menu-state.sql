@@ -36,7 +36,7 @@ begin
     end if;
   end loop;
 
-  if has_table_privilege(current_user, menu_entries, 'update, delete, truncate') then
+  if has_table_privilege('service_role', menu_entries, 'update, delete, truncate') then
     raise exception 'The role used for registration must preserve stored starts';
   end if;
 end;
