@@ -8,6 +8,17 @@ import type {
 } from "../types/card-catalog.ts";
 import { DECK_ID, type DeckId } from "../types/deck.ts";
 import {
+  type FavoriteView,
+  type FavoriteViewCallback,
+  renderFavoriteViewRows,
+} from "./favorite-view.ts";
+import { FAVORITE_VIEW_COPY } from "./favorites.constants.ts";
+import {
+  favoriteButton,
+  type FavoriteCallback,
+  type FavoritePhotoCard,
+} from "./favorites.ts";
+import {
   LEGACY_RESET_CONFIRM_ACTION,
   MENU_CALLBACK,
   MENU_CALLBACK_SEPARATOR,
@@ -27,8 +38,16 @@ import {
 
 const { ORIGINAL, TEST } = DECK_ID;
 const { INTRO, MAIN, HELP } = MENU_SCREEN;
-const { BACK, ACTIVE_CARD, DRAW_RANDOM, RESET_CANCEL, RESET_CONFIRM } =
-  MENU_CALLBACK;
+const {
+  BACK,
+  ACTIVE_CARD,
+  FAVORITES,
+  DRAW_FAVORITE,
+  DRAW_RANDOM,
+  RESET_CANCEL,
+  RESET_CONFIRM,
+} = MENU_CALLBACK;
+const { title: favoritesTitle, empty: emptyFavorites } = FAVORITE_VIEW_COPY;
 const {
   activeCard,
   aboutActTitle,
@@ -40,6 +59,7 @@ const {
   intro,
   main,
   randomCard,
+  randomFavorite,
   restartCategory,
   categoryExhausted,
   categoryRestarted,
@@ -65,6 +85,8 @@ const { length: resetConfirmPrefixLength } = MENU_RESET_CONFIRM_PREFIX;
 export type MenuScreen = typeof MENU_SCREEN[keyof typeof MENU_SCREEN];
 type MenuCallback =
   | typeof MENU_CALLBACK[keyof typeof MENU_CALLBACK]
+  | FavoriteCallback
+  | FavoriteViewCallback
   | `${typeof MENU_RESTART_CATEGORY_PREFIX}${CardCategory}`
   | `${typeof MENU_RESET_CONFIRM_PREFIX}${string}`;
 
@@ -210,12 +232,47 @@ export function renderCategoryRestartResult(
 
 export function renderCardPhoto(
   photo: Blob,
-  restartableCategory: CardCategory | null,
+  card: FavoritePhotoCard,
+  isFavorite: boolean,
 ): CardPhoto {
+  return { photo, replyMarkup: renderCardKeyboard(card, isFavorite) };
+}
+
+export function renderCardKeyboard(
+  card: FavoritePhotoCard,
+  isFavorite: boolean,
+): CardPhoto["replyMarkup"] {
+  const { restartableCategory } = card;
   const keyboard = restartableCategory === null
     ? renderBackKeyboard()
     : renderRestartKeyboard(restartableCategory);
-  return { photo, replyMarkup: { inline_keyboard: keyboard } };
+  return { inline_keyboard: [[favoriteButton(card, isFavorite)], ...keyboard] };
+}
+
+export function renderFavoritePhoto(
+  deckId: DeckId,
+  photo: Blob,
+  view: FavoriteView,
+): CardPhoto {
+  return { photo, replyMarkup: renderFavoriteKeyboard(deckId, view) };
+}
+
+export function renderFavoriteKeyboard(
+  deckId: DeckId,
+  view: FavoriteView,
+): CardPhoto["replyMarkup"] {
+  const keyboard = [
+    ...renderFavoriteViewRows(deckId, view),
+    ...renderBackKeyboard(),
+  ];
+  return { inline_keyboard: keyboard };
+}
+
+export function renderEmptyFavorites(): MenuMessage {
+  return {
+    text: emptyFavorites,
+    replyMarkup: { inline_keyboard: renderBackKeyboard() },
+  };
 }
 
 export function renderMenu(
@@ -223,7 +280,7 @@ export function renderMenu(
   screen: MenuScreen,
   state?: CardMenuState,
 ): MenuMessage {
-  const { remaining, isActiveCardAvailable } = state ?? {};
+  const { remaining, isActiveCardAvailable, favoriteCount = 0 } = state ?? {};
   const categories = selectCategories(deckId, remaining);
   if (screen === HELP) {
     return {
@@ -233,7 +290,15 @@ export function renderMenu(
   }
   const keyboard = renderDrawKeyboard(categories);
   const isActiveVisible = screen === MAIN && isActiveCardAvailable === true;
+  const isFavoritesVisible = screen === MAIN && favoriteCount > 0;
+  if (isFavoritesVisible) {
+    keyboard.push([createButton(randomFavorite, DRAW_FAVORITE)]);
+  }
   if (isActiveVisible) keyboard.push([createButton(activeCard, ACTIVE_CARD)]);
+  if (isFavoritesVisible) {
+    const text = `${favoritesTitle}${countSeparator}${favoriteCount}`;
+    keyboard.push([createButton(text, FAVORITES)]);
+  }
   const replyMarkup = { inline_keyboard: keyboard };
   if (screen === MAIN) return { text: main, replyMarkup };
 

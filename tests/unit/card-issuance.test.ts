@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { HTTP_STATUS } from "../../src/lib/http.ts";
 import { createMenuState } from "../../src/lib/supabase/admin.ts";
 import { createCardIssuanceState } from "../../src/lib/supabase/queries/card-issuance.ts";
+import { createFavoriteState } from "../../src/lib/supabase/queries/favorites.ts";
 import { issuanceAdapterCase } from "../fixtures/card-issuance.ts";
 
 const { OK } = HTTP_STATUS;
@@ -13,6 +14,8 @@ const {
   updateId,
   deckId,
   access,
+  favorite,
+  favoriteList,
   start,
   menu,
   active,
@@ -32,6 +35,13 @@ const {
   resetCardProgress,
   canDeliverDeckResponse,
 } = createCardIssuanceState(apiUrl, serviceKey);
+const {
+  readFavorite,
+  setFavorite,
+  readFavoriteView,
+  removeSavedFavorite,
+  activateSavedFavorite,
+} = createFavoriteState(apiUrl, serviceKey);
 
 async function assertRpc<T>(
   expectedRequest: typeof menu.request,
@@ -75,6 +85,105 @@ Deno.test("адаптер читает настройку колоды толь�
       () => readDeckAccess(userId),
     );
     assert.equal(result, response);
+  }
+});
+
+Deno.test("адаптер избранного различает состояние и пропуск события", async () => {
+  const { scope, read, change, write, outcomes } = favorite;
+  for (const response of outcomes) {
+    assert.equal(
+      await assertRpc(read, response, () => readFavorite(scope)),
+      response,
+    );
+    assert.equal(
+      await assertRpc(write, response, () => setFavorite(change)),
+      response,
+    );
+  }
+});
+
+Deno.test("адаптер избранного отклоняет невалидный ответ и ошибку RPC", async () => {
+  const {
+    scope,
+    read,
+    change,
+    write,
+    invalidResponse,
+    rejectedResponse,
+    rejectedStatus,
+    readError,
+    writeError,
+  } = favorite;
+  await assert.rejects(
+    () => assertRpc(read, invalidResponse, () => readFavorite(scope)),
+    { message: readError },
+  );
+  await assert.rejects(
+    () =>
+      assertRpc(
+        write,
+        rejectedResponse,
+        () => setFavorite(change),
+        rejectedStatus,
+      ),
+    { message: writeError },
+  );
+});
+
+Deno.test("адаптер снимка сохраняет точный порядок, активную карту и границы колоды", async () => {
+  const {
+    read,
+    remove,
+    activate,
+    removal,
+    response,
+    entries,
+    activeCardId,
+    invalidActiveCardId,
+    invalidResponses,
+    readError,
+  } = favoriteList;
+  const load = () => readFavoriteView(userId, deckId);
+  assert.deepEqual(
+    await assertRpc(
+      read,
+      { entries: response, active_card_id: activeCardId },
+      load,
+    ),
+    { entries, activeCardId },
+  );
+  assert.deepEqual(
+    await assertRpc(read, { entries: [], active_card_id: null }, load),
+    { entries: [], activeCardId: null },
+  );
+  assert.equal(await assertRpc(read, null, load), null);
+  assert.equal(
+    await assertRpc(remove, false, () => removeSavedFavorite(removal)),
+    false,
+  );
+  assert.equal(
+    await assertRpc(activate, true, () => activateSavedFavorite(removal)),
+    true,
+  );
+  assert.equal(
+    await assertRpc(activate, null, () => activateSavedFavorite(removal)),
+    null,
+  );
+  await assert.rejects(
+    () =>
+      assertRpc(read, {
+        entries: response,
+        active_card_id: invalidActiveCardId,
+      }, load),
+    { message: readError },
+  );
+  for (const invalid of invalidResponses) {
+    await assert.rejects(
+      () => assertRpc(read, { entries: invalid, active_card_id: null }, load),
+      {
+        message: readError,
+      },
+    );
   }
 });
 

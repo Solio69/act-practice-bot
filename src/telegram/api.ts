@@ -15,17 +15,32 @@ import {
   BOT_API_CARD_PHOTO_NAME,
   BOT_API_METHOD,
   BOT_API_PHOTO_FIELD,
+  BOT_API_PHOTO_MEDIA,
   type BotApiMethod,
 } from "./protocol.ts";
 
 const { POST } = HTTP_METHOD;
 const { BAD_REQUEST } = HTTP_STATUS;
-const { ANSWER_CALLBACK_QUERY, EDIT_MESSAGE_TEXT, SEND_MESSAGE, SEND_PHOTO } =
-  BOT_API_METHOD;
-const { CHAT_ID, PHOTO, REPLY_MARKUP } = BOT_API_PHOTO_FIELD;
+const {
+  ANSWER_CALLBACK_QUERY,
+  EDIT_MESSAGE_MEDIA,
+  EDIT_MESSAGE_REPLY_MARKUP,
+  EDIT_MESSAGE_TEXT,
+  SEND_MESSAGE,
+  SEND_PHOTO,
+} = BOT_API_METHOD;
+const { CHAT_ID, MEDIA, MESSAGE_ID, PHOTO, REPLY_MARKUP } = BOT_API_PHOTO_FIELD;
 const { requestRejected } = TELEGRAM_COPY;
 
 type BotApiPayload = Record<string, unknown> | FormData;
+
+function cardPhotoForm(chatId: number, { photo, replyMarkup }: CardPhoto) {
+  const form = new FormData();
+  form.set(CHAT_ID, String(chatId));
+  form.set(PHOTO, photo, BOT_API_CARD_PHOTO_NAME);
+  form.set(REPLY_MARKUP, JSON.stringify(replyMarkup));
+  return form;
+}
 
 export async function callTelegramBotApi(
   token: string,
@@ -47,8 +62,9 @@ export async function callTelegramBotApi(
 
   const { ok: isHttpSuccess, status } = response;
   const body: unknown = await response.json().catch(() => undefined);
-  const isEditBadRequest = method === EDIT_MESSAGE_TEXT &&
-    status === BAD_REQUEST;
+  const isEdit = method === EDIT_MESSAGE_TEXT ||
+    method === EDIT_MESSAGE_REPLY_MARKUP || method === EDIT_MESSAGE_MEDIA;
+  const isEditBadRequest = isEdit && status === BAD_REQUEST;
   if (isEditBadRequest && isBotApiMessageNotModified(body)) return;
 
   const isAccepted = isHttpSuccess && isBotApiSuccess(body);
@@ -80,13 +96,29 @@ export function createTelegramBotApi(token: string) {
     },
     async sendCardPhoto(
       chatId: number,
-      { photo, replyMarkup }: CardPhoto,
+      card: CardPhoto,
     ) {
-      const form = new FormData();
-      form.set(CHAT_ID, String(chatId));
-      form.set(PHOTO, photo, BOT_API_CARD_PHOTO_NAME);
-      form.set(REPLY_MARKUP, JSON.stringify(replyMarkup));
+      const form = cardPhotoForm(chatId, card);
       await request(SEND_PHOTO, form);
+    },
+    async editCardPhoto(chatId: number, messageId: number, card: CardPhoto) {
+      const form = cardPhotoForm(chatId, card);
+      form.set(MESSAGE_ID, String(messageId));
+      form.set(MEDIA, JSON.stringify(BOT_API_PHOTO_MEDIA));
+      await request(EDIT_MESSAGE_MEDIA, form);
+    },
+    async editCachedCardPhoto(
+      chatId: number,
+      messageId: number,
+      fileId: string,
+      replyMarkup: CardPhoto["replyMarkup"],
+    ) {
+      await request(EDIT_MESSAGE_MEDIA, {
+        chat_id: chatId,
+        message_id: messageId,
+        media: { ...BOT_API_PHOTO_MEDIA, media: fileId },
+        reply_markup: replyMarkup,
+      });
     },
     async editMessage(
       chatId: number,
@@ -97,6 +129,17 @@ export function createTelegramBotApi(token: string) {
         chat_id: chatId,
         message_id: messageId,
         text,
+        reply_markup: replyMarkup,
+      });
+    },
+    async editCardKeyboard(
+      chatId: number,
+      messageId: number,
+      replyMarkup: CardPhoto["replyMarkup"],
+    ) {
+      await request(EDIT_MESSAGE_REPLY_MARKUP, {
+        chat_id: chatId,
+        message_id: messageId,
         reply_markup: replyMarkup,
       });
     },

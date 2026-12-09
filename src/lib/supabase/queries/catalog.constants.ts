@@ -1,6 +1,6 @@
 export const CARD_CATALOG_TABLE = "act_cards";
 export const CARD_CATALOG_ID_COLUMN = "id";
-export const CATALOG_CARD_ID_PATTERN = /^[A-Z][0-9]{2}$/u;
+export const CATALOG_CARD_IMAGE_PATTERN = /^[0-9a-f]{64}\.png$/u;
 export const CARD_CATALOG_PROBE_LIMIT = 1;
 export const CARD_CATALOG_UNIQUE_KEY = "deck_id,id";
 export const CARD_STORAGE_BUCKET = "act-cards";

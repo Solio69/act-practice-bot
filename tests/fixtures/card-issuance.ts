@@ -9,10 +9,15 @@ const serviceKey = "synthetic-service-key";
 const userId = 123456;
 const updateId = 123457;
 const rpcPath = "rest/v1/rpc";
-const menuStateRpc = "act_read_card_menu_state";
+const menuStateRpc = "act_read_card_menu_with_favorites";
 const activeCardRpc = "act_read_active_card_with_reset_version";
 const applyActionRpc = "act_apply_deck_action";
 const readAccessRpc = "act_read_deck_access";
+const readFavoriteRpc = "act_read_card_favorite";
+const setFavoriteRpc = "act_set_card_favorite";
+const readFavoriteListRpc = "act_read_favorite_view";
+const removeFavoriteRpc = "act_remove_saved_favorite";
+const activateFavoriteRpc = "act_activate_saved_favorite";
 const startAction = "start";
 const drawAction = "draw";
 const restartAction = "restart";
@@ -27,6 +32,10 @@ const unknownCategory = "unknown";
 const { initial } = cardPngSamples;
 const { hash } = initial;
 const imageName = `${hash}${cardPngExtension}`;
+const saveOrder = "9007199254740993";
+const otherFavoriteOrder = "9007199254740992";
+const otherFavoriteCardId = "M03";
+const invalidFavoriteOrder = "0001";
 const activeCard = {
   deck_id: testDeckId,
   id: cardId,
@@ -34,7 +43,12 @@ const activeCard = {
   storage_path: `${testDeckId}/${cardId}/${imageName}`,
 };
 const remaining = { openness: 0, awareness: 7, engagement: 8 };
-const menuSnapshot = { remaining, is_active_card_available: true };
+const favoriteCount = 2;
+const menuSnapshot = {
+  remaining,
+  is_active_card_available: true,
+  favorite_count: favoriteCount,
+};
 const drawnCard = { card: activeCard, exhausted_category: null };
 const exhaustedCategory = { card: null, exhausted_category: cardCategory };
 const emptyDraw = { card: null, exhausted_category: null };
@@ -53,11 +67,14 @@ const rejectedResponse = { message: "Synthetic PostgREST failure" };
 function rpcRequest(
   name: string,
   parameters?: {
-    p_update_id: number | null;
+    p_update_id?: number | null;
     p_action?: string;
     p_category?: string | null;
     p_entry_version?: string | null;
     p_reset_version?: string | null;
+    p_card_id?: string;
+    p_save_order?: string;
+    p_is_favorite?: boolean;
   },
   deckId: string | null = testDeckId,
 ) {
@@ -117,6 +134,65 @@ export const issuanceAdapterCase = {
   userId,
   updateId,
   deckId: testDeckId,
+  favorite: {
+    scope: { userId, deckId: testDeckId, cardId },
+    read: rpcRequest(readFavoriteRpc, { p_card_id: cardId }),
+    change: { userId, deckId: testDeckId, cardId, updateId, isFavorite: false },
+    write: rpcRequest(setFavoriteRpc, {
+      ...event,
+      p_card_id: cardId,
+      p_is_favorite: false,
+    }),
+    outcomes: [true, false, null],
+    invalidResponse: { is_favorite: true },
+    rejectedResponse,
+    rejectedStatus: BAD_REQUEST,
+    readError: "Reading card favorite failed",
+    writeError: "Saving card favorite failed",
+  },
+  favoriteList: {
+    read: rpcRequest(readFavoriteListRpc),
+    remove: rpcRequest(removeFavoriteRpc, {
+      ...event,
+      p_card_id: cardId,
+      p_save_order: saveOrder,
+    }),
+    activate: rpcRequest(activateFavoriteRpc, {
+      ...event,
+      p_card_id: cardId,
+      p_save_order: saveOrder,
+    }),
+    removal: { userId, deckId: testDeckId, cardId, saveOrder, updateId },
+    response: [{
+      card_id: cardId,
+      storage_path: activeCard.storage_path,
+      save_order: saveOrder,
+    }],
+    entries: [{ cardId, storagePath: activeCard.storage_path, saveOrder }],
+    activeCardId: cardId,
+    invalidActiveCardId: invalidFavoriteOrder,
+    invalidResponses: [
+      [{ card_id: cardId, storage_path: wrongDeckPath, save_order: saveOrder }],
+      [{
+        card_id: cardId,
+        storage_path: activeCard.storage_path,
+        save_order: invalidFavoriteOrder,
+      }],
+      [
+        {
+          card_id: cardId,
+          storage_path: activeCard.storage_path,
+          save_order: otherFavoriteOrder,
+        },
+        {
+          card_id: otherFavoriteCardId,
+          storage_path: `${testDeckId}/${otherFavoriteCardId}/${imageName}`,
+          save_order: saveOrder,
+        },
+      ],
+    ],
+    readError: "Reading favorites failed",
+  },
   access: {
     request: rpcRequest(readAccessRpc, undefined, null),
     outcomes: [true, false],
@@ -141,10 +217,11 @@ export const issuanceAdapterCase = {
   menu: {
     request: rpcRequest(menuStateRpc),
     response: menuSnapshot,
-    state: { remaining, isActiveCardAvailable: true },
+    state: { remaining, isActiveCardAvailable: true, favoriteCount },
     rejection: { message: "Reading card menu state failed" },
     invalidResponses: [
       { ...menuSnapshot, is_active_card_available: 1 },
+      { ...menuSnapshot, favorite_count: -1 },
       { ...menuSnapshot, remaining: { ...remaining, awareness: -1 } },
     ],
   },

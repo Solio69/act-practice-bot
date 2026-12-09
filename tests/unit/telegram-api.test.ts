@@ -6,12 +6,17 @@ import {
   createTelegramBotApi,
 } from "../../src/telegram/api.ts";
 import {
+  editCachedPhotoRequest,
+  editPhotoRequest,
   editRejections,
   editRequest,
+  favoriteEditRequest,
   sendHelpRequest,
   sendPhotoRejection,
   sendPhotoRequest,
   unchangedEditResponse,
+  unchangedFavoriteEditResponse,
+  unchangedPhotoEditResponse,
   unreadableEditResponses,
 } from "../fixtures/telegram-api.ts";
 import { testBotToken } from "../fixtures/telegram.ts";
@@ -73,22 +78,37 @@ Deno.test("бот заменяет текст и кнопки сообщения
   );
 });
 
-Deno.test("бот отправляет PNG без подписи и с кнопкой меню в multipart", async () => {
+Deno.test("бот изменяет только клавиатуру фото избранного", async () => {
+  const { chatId, messageId, replyMarkup } = favoriteEditRequest;
+  const { editCardKeyboard } = createTelegramBotApi(testBotToken);
+  await assertBotApiRequest(
+    favoriteEditRequest,
+    () => editCardKeyboard(chatId, messageId, replyMarkup),
+  );
+  const { method, status, body } = unchangedFavoriteEditResponse;
+  const { signal } = new AbortController();
+  await callTelegramBotApi(
+    testBotToken,
+    method,
+    favoriteEditRequest.body,
+    signal,
+    () => Promise.resolve(Response.json(body, { status })),
+  );
+});
+
+async function assertPhotoRequest(
+  request: typeof sendPhotoRequest,
+  action: () => Promise<void>,
+) {
   const {
-    chatId,
-    message,
     url,
     formFields,
     fieldNames,
     fileName,
     fileType,
     fileBytes,
-  } = sendPhotoRequest;
-  const { sendCardPhoto } = createTelegramBotApi(testBotToken);
-  const init = await captureBotApiRequest(
-    sendPhotoRequest,
-    () => sendCardPhoto(chatId, message),
-  );
+  } = request;
+  const init = await captureBotApiRequest(request, action);
   const { body, headers } = init;
   assert.ok(body instanceof FormData);
   assert.equal(headers, undefined);
@@ -101,6 +121,42 @@ Deno.test("бот отправляет PNG без подписи и с кноп�
   assert.equal(name, fileName);
   assert.equal(type, fileType);
   assert.deepEqual(new Uint8Array(await photo.arrayBuffer()), fileBytes);
+}
+
+Deno.test("бот отправляет PNG без подписи и с кнопкой меню в multipart", async () => {
+  const { chatId, message } = sendPhotoRequest;
+  const { sendCardPhoto } = createTelegramBotApi(testBotToken);
+  await assertPhotoRequest(
+    sendPhotoRequest,
+    () => sendCardPhoto(chatId, message),
+  );
+});
+
+Deno.test("бот заменяет PNG в прежнем сообщении через editMessageMedia", async () => {
+  const { chatId, messageId, message } = editPhotoRequest;
+  const { editCardPhoto } = createTelegramBotApi(testBotToken);
+  await assertPhotoRequest(
+    editPhotoRequest,
+    () => editCardPhoto(chatId, messageId, message),
+  );
+  const { method, status, body } = unchangedPhotoEditResponse;
+  const { signal } = new AbortController();
+  await callTelegramBotApi(
+    testBotToken,
+    method,
+    new FormData(),
+    signal,
+    () => Promise.resolve(Response.json(body, { status })),
+  );
+});
+
+Deno.test("назначение использует то же фото Telegram и отправляет связанную клавиатуру без загрузки", async () => {
+  const { chatId, messageId, fileId, replyMarkup } = editCachedPhotoRequest;
+  const { editCachedCardPhoto } = createTelegramBotApi(testBotToken);
+  await assertBotApiRequest(
+    editCachedPhotoRequest,
+    () => editCachedCardPhoto(chatId, messageId, fileId, replyMarkup),
+  );
 });
 
 Deno.test("отказ в отправке PNG не раскрывает URL с токеном", async () => {

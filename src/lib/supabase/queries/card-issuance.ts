@@ -1,35 +1,35 @@
 import { isMenuEntryVersion } from "../../../services/menu.ts";
 import {
   type ActiveCardReadResult,
-  CARD_CATEGORY,
   type CardCategory,
   type CardDrawResult,
   type CardMenuState,
   type CardRemaining,
+  isCardCategory,
+  isCatalogCardId,
   type IssuedCard,
 } from "../../../types/card-catalog.ts";
 import type { DeckId } from "../../../types/deck.ts";
-import {
-  isBoolean,
-  isRecord,
-  isSafeInteger,
-  isString,
-} from "../../validation.ts";
+import { isBoolean, isRecord, isSafeInteger } from "../../validation.ts";
 import { DECK_ACTION, SUPABASE_RPC_TIMEOUT_MS } from "../constants.ts";
 import { applyDeckAction } from "../deck-access.ts";
 import {
   CAN_DELIVER_DECK_RESPONSE_RPC,
   CARD_ISSUANCE_COPY,
-  CATALOG_CARD_IMAGE_PATTERN,
+  DRAW_FAVORITE_RPC,
   READ_ACTIVE_CARD_RPC,
   READ_CARD_MENU_STATE_RPC,
   READ_CARD_RESET_VERSION_RPC,
 } from "./card-issuance.constants.ts";
-import { CATALOG_CARD_ID_PATTERN } from "./catalog.constants.ts";
-import { createCardCatalogClient, createCardImageReader } from "./catalog.ts";
+import {
+  createCardCatalogClient,
+  createCardImageReader,
+  isCatalogImagePath,
+} from "./catalog.ts";
 
 const {
   drawFailed,
+  favoriteDrawFailed,
   restartFailed,
   menuStateFailed,
   activeCardFailed,
@@ -38,14 +38,9 @@ const {
   deliveryCheckFailed,
 } = CARD_ISSUANCE_COPY;
 const { DRAW, RESTART, RESET } = DECK_ACTION;
-const categories: ReadonlySet<string> = new Set(Object.values(CARD_CATEGORY));
 
 const isCardCount = (value: unknown): value is number =>
   isSafeInteger(value) && value >= 0;
-
-function isCardCategory(value: unknown): value is CardCategory {
-  return isString(value) && categories.has(value);
-}
 
 function readCardRemaining(data: unknown, errorMessage: string): CardRemaining {
   if (!isRecord(data)) throw new Error(errorMessage);
@@ -71,16 +66,13 @@ function readIssuedCard(
   if (!isRecord(data)) throw new Error(errorMessage);
   const { deck_id, id, category, storage_path } = data;
   const isExpectedDeck = deck_id === deckId;
-  const isCardId = isString(id) && CATALOG_CARD_ID_PATTERN.test(id);
-  const isExpectedCard = isExpectedDeck && isCardId && isCardCategory(category);
+  const isExpectedCard = isExpectedDeck && isCatalogCardId(id) &&
+    isCardCategory(category);
   if (!isExpectedCard) throw new Error(errorMessage);
 
-  const prefix = `${deckId}/${id}/`;
-  const { length: prefixLength } = prefix;
-  const isCardImage = isString(storage_path) &&
-    storage_path.startsWith(prefix) &&
-    CATALOG_CARD_IMAGE_PATTERN.test(storage_path.slice(prefixLength));
-  if (!isCardImage) throw new Error(errorMessage);
+  if (!isCatalogImagePath(storage_path, deckId, id)) {
+    throw new Error(errorMessage);
+  }
   return { deck_id: deckId, id, category, storage_path };
 }
 
@@ -108,13 +100,18 @@ export function createCardIssuanceState(apiUrl: string, key: string) {
         parameters,
       );
       if (error !== null || !isRecord(data)) throw new Error(menuStateFailed);
-      const { remaining, is_active_card_available: isActiveCardAvailable } =
-        data;
-      const isValidActiveFlag = typeof isActiveCardAvailable === "boolean";
-      if (!isValidActiveFlag) throw new Error(menuStateFailed);
+      const {
+        remaining,
+        is_active_card_available: isActiveCardAvailable,
+        favorite_count: favoriteCount,
+      } = data;
+      const isValidMenuSummary = isBoolean(isActiveCardAvailable) &&
+        isCardCount(favoriteCount);
+      if (!isValidMenuSummary) throw new Error(menuStateFailed);
       return {
         remaining: readCardRemaining(remaining, menuStateFailed),
         isActiveCardAvailable,
+        favoriteCount,
       };
     },
     async readActiveCard(
@@ -178,6 +175,18 @@ export function createCardIssuanceState(apiUrl: string, key: string) {
       const isValidDeliveryCheck = error === null && isBoolean(data);
       if (!isValidDeliveryCheck) throw new Error(deliveryCheckFailed);
       return data;
+    },
+    async drawFavorite(
+      userId: number,
+      deckId: DeckId,
+      updateId: number,
+    ): Promise<IssuedCard | null> {
+      const { data, error } = await callCardRpc(DRAW_FAVORITE_RPC, {
+        ...cardScopeParameters(userId, deckId),
+        p_update_id: updateId,
+      });
+      if (error !== null) throw new Error(favoriteDrawFailed);
+      return readIssuedCard(data, deckId, favoriteDrawFailed);
     },
     async drawCard(
       userId: number,

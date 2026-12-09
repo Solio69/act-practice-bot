@@ -83,6 +83,7 @@ const testKeyboard = [
 const partialState = {
   remaining: { openness: 0, awareness: 5, engagement: 7 },
   isActiveCardAvailable: false,
+  favoriteCount: 0,
 };
 const partialRandomRow = [{
   text: "🎲 Случайная карта · 12",
@@ -116,10 +117,12 @@ export const menuStockCases = {
   },
 } as const;
 const mainMenu = `${menuTitle}\nВыберите, как получить практику.`;
-const helpKeyboard = [[{
-  text: backButton,
-  callback_data: back,
-}]] satisfies InlineKeyboard;
+const helpKeyboard = [[
+  {
+    text: backButton,
+    callback_data: back,
+  } as const,
+]] satisfies InlineKeyboard;
 const originalMainMenu = {
   text: mainMenu,
   replyMarkup: { inline_keyboard: originalKeyboard },

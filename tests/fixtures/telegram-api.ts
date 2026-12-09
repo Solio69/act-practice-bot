@@ -2,7 +2,12 @@ import { HTTP_STATUS } from "../../src/lib/http.ts";
 
 import { cardPngMimeType, cardPngSamples } from "./card-png.ts";
 import { menuReplies, resetReplies } from "./menu.ts";
-import { resetEntries, resetPromptMessageId } from "./telegram-webhook.ts";
+import {
+  favoriteCardCases,
+  favoritePageCases,
+  resetEntries,
+  resetPromptMessageId,
+} from "./telegram-webhook.ts";
 import { expectedBotApiMethod, testBotApiUrl } from "./telegram.ts";
 
 const { BAD_REQUEST, NOT_FOUND, OK } = HTTP_STATUS;
@@ -32,6 +37,8 @@ const notModified = {
   description: notModifiedDescription,
 };
 const successfulResponse = { ok: true };
+const editCardKeyboardMethod = "editMessageReplyMarkup";
+const editCardMediaMethod = "editMessageMedia";
 const sendPhotoMethod = "sendPhoto";
 const photoUrl = `${testBotApiUrl}${sendPhotoMethod}`;
 const { initial } = cardPngSamples;
@@ -50,6 +57,22 @@ export const editRequest = {
   message,
   url: editMessageUrl,
   body,
+  response: successfulResponse,
+};
+
+const [{ addEdit: favoriteEdit }] = favoriteCardCases;
+const { messageId: favoriteMessageId } = favoriteEdit;
+const keyboardEditBody = (
+  { chatId, messageId, replyMarkup }: {
+    chatId: number;
+    messageId: number;
+    replyMarkup: unknown;
+  },
+) => ({ chat_id: chatId, message_id: messageId, reply_markup: replyMarkup });
+export const favoriteEditRequest = {
+  ...favoriteEdit,
+  url: `${testBotApiUrl}${editCardKeyboardMethod}`,
+  body: keyboardEditBody(favoriteEdit),
   response: successfulResponse,
 };
 
@@ -81,6 +104,31 @@ export const sendPhotoRequest = {
   response: successfulResponse,
 };
 
+const editPhotoFormFields = {
+  ...photoFormFields,
+  message_id: String(favoriteMessageId),
+  media: JSON.stringify({ type: "photo", media: "attach://photo" }),
+};
+export const editPhotoRequest = {
+  ...sendPhotoRequest,
+  url: `${testBotApiUrl}${editCardMediaMethod}`,
+  messageId: favoriteMessageId,
+  formFields: editPhotoFormFields,
+  fieldNames: [photoFieldName, ...Object.keys(editPhotoFormFields)].sort(),
+};
+
+const [{ activation: { edit: activationEdit } }] = favoritePageCases;
+const { fileId } = activationEdit;
+export const editCachedPhotoRequest = {
+  ...activationEdit,
+  url: editPhotoRequest.url,
+  body: {
+    ...keyboardEditBody(activationEdit),
+    media: { type: "photo", media: fileId },
+  },
+  response: successfulResponse,
+};
+
 export const sendPhotoRejection = {
   message: rejectedMessage,
   status: BAD_REQUEST,
@@ -91,6 +139,14 @@ export const unchangedEditResponse = {
   method: EDIT_MESSAGE_TEXT,
   status: BAD_REQUEST,
   body: notModified,
+} as const;
+export const unchangedFavoriteEditResponse = {
+  ...unchangedEditResponse,
+  method: editCardKeyboardMethod,
+} as const;
+export const unchangedPhotoEditResponse = {
+  ...unchangedEditResponse,
+  method: editCardMediaMethod,
 } as const;
 
 export const editRejections = {

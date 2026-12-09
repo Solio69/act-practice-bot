@@ -11,9 +11,11 @@ export const MENU_SCREEN = {
 export const MENU_CALLBACK = {
   BACK: "menu:back",
   ACTIVE_CARD: "menu:active-card",
+  FAVORITES: "menu:favorites",
   RESET_CANCEL: "menu:reset:cancel",
   RESET_CONFIRM: "menu:reset:confirm",
   DRAW_RANDOM: "menu:draw:random",
+  DRAW_FAVORITE: "menu:draw:favorite",
   DRAW_OPENNESS: "menu:draw:openness",
   DRAW_AWARENESS: "menu:draw:awareness",
   DRAW_ENGAGEMENT: "menu:draw:engagement",
@@ -76,6 +78,7 @@ export const MENU_COPY = {
   resetCancelled: "Сброс отменён",
   resetConfirmed: "Прогресс сброшен.",
   randomCard: "🎲 Случайная карта",
+  randomFavorite: "🔀 Случайная из избранного",
   activeCard,
   restartCategory: "🔄 Начать категорию заново",
   categoryExhausted: (name: string) =>
