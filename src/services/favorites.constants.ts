@@ -19,14 +19,14 @@ export const FAVORITE_VIEW_COPY = {
   previous: "◀️",
   next: "▶️",
   activate: "🃏 Сделать активной",
-  alreadyActive: "✓ Уже активна",
+  alreadyActive: "✅ Уже активна",
   activated: "Карта стала активной",
   position: (index: number, total: number) => `${index} из ${total}`,
 } as const;
 export const FAVORITE_KEYBOARD_EDIT_ATTEMPTS = 2;
 export const FAVORITE_COPY = {
   add: "⭐ Добавить в избранное",
-  remove: "☆ Удалить из избранного",
+  remove: "❌ Удалить из избранного",
   added: "Карта добавлена в избранное",
   removed: "Карта удалена из избранного",
 } as const;

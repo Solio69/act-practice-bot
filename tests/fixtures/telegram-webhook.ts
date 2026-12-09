@@ -1,7 +1,11 @@
 import { HTTP_METHOD } from "../../src/lib/http.ts";
 
 import { cardPngExtension, cardPngSamples } from "./card-png.ts";
-import { favoriteButton, favoriteNotifications } from "./favorite-card.ts";
+import {
+  favoriteButton,
+  favoriteNotifications,
+  favoriteRemoveLabel,
+} from "./favorite-card.ts";
 import {
   back,
   drawCallbacks,
@@ -660,7 +664,7 @@ const favoriteViewPrefix = "favorites";
 const viewRemove = "remove";
 const viewActivate = "activate";
 const activateFavoriteLabel = "🃏 Сделать активной";
-const favoriteAlreadyActiveLabel = "✓ Уже активна";
+const favoriteAlreadyActiveLabel = "✅ Уже активна";
 const favoriteActivationNotice = "Карта стала активной";
 const viewPage = "page";
 const viewIdle = "favorites:idle";
@@ -669,7 +673,6 @@ const nextFavoriteLabel = "▶️";
 const emptyFavorites = "В избранном пока нет карт";
 const badFavoriteOrder = "9223372036854775808";
 const favoriteViewPageBase = 201;
-const viewRemoveLabel = "☆ Удалить из избранного";
 const favoriteActivationRow = (
   deckId: typeof testDeckId | typeof originalDeckId,
   cardId: string,
@@ -732,7 +735,7 @@ export const openFavoritesCases = activeCardCases.map(
         replyMarkup: {
           inline_keyboard: [
             favoriteActivationRow(deckId, cardId, saveOrder, true),
-            [{ text: viewRemoveLabel, callback_data: removeCallback }],
+            [{ text: favoriteRemoveLabel, callback_data: removeCallback }],
             ...cardReplyMarkup.inline_keyboard,
           ],
         },
@@ -767,7 +770,7 @@ export const favoritePageCases = openFavoritesCases.map((openCase, index) => {
     `${favoriteViewPrefix}:${viewRemove}:${deckId}:${saveOrder}:${cardId}` as const;
   const removalRow = (card: typeof newest.card) => [
     {
-      text: viewRemoveLabel,
+      text: favoriteRemoveLabel,
       callback_data: removal(card),
     } as const,
   ];

@@ -5,7 +5,7 @@ const favoritePrefix = "favorite";
 const add = "add";
 const remove = "remove";
 const addLabel = "⭐ Добавить в избранное";
-const removeLabel = "☆ Удалить из избранного";
+export const favoriteRemoveLabel = "❌ Удалить из избранного";
 const added = "Карта добавлена в избранное";
 const removed = "Карта удалена из избранного";
 
@@ -18,7 +18,7 @@ export function favoriteButton(
   const action = isFavorite ? remove : add;
   const callback = `${favoritePrefix}:${action}:${deckId}:${cardId}` as const;
   return {
-    text: isFavorite ? removeLabel : addLabel,
+    text: isFavorite ? favoriteRemoveLabel : addLabel,
     callback_data: restartableCategory === null
       ? callback
       : `${callback}:${restartableCategory}` as const,
