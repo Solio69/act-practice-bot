@@ -78,8 +78,8 @@ begin
   end if;
   reset role;
 
-  insert into public.act_deck_access (telegram_user_id, use_original_deck)
-    values (fixture.actor_id, true);
+  update public.act_users set use_original_deck = true
+    where telegram_user_id = fixture.actor_id;
   set local role service_role;
   perform public.act_set_card_favorite(fixture.actor_id, fixture.original_deck, fixture.first_id, original_save, true);
   saved := public.act_read_card_favorites(fixture.actor_id, fixture.original_deck);

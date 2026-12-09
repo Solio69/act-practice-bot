@@ -12,7 +12,7 @@ const rpcPath = "rest/v1/rpc";
 const menuStateRpc = "act_read_card_menu_with_favorites";
 const activeCardRpc = "act_read_active_card_with_reset_version";
 const applyActionRpc = "act_apply_deck_action";
-const readAccessRpc = "act_read_deck_access";
+const ensureAccessRpc = "act_ensure_user_deck_access";
 const readFavoriteRpc = "act_read_card_favorite";
 const setFavoriteRpc = "act_set_card_favorite";
 const readFavoriteListRpc = "act_read_favorite_view";
@@ -194,7 +194,7 @@ export const issuanceAdapterCase = {
     readError: "Reading favorites failed",
   },
   access: {
-    request: rpcRequest(readAccessRpc, undefined, null),
+    request: rpcRequest(ensureAccessRpc, undefined, null),
     outcomes: [true, false],
     invalidResponses: [null, 0, "false"],
     rejectedResponse,

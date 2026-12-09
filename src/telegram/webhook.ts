@@ -108,7 +108,7 @@ interface CardResponse extends CardDrawResult {
 
 export interface WebhookDependencies extends FavoriteViewDependencies {
   secret: string;
-  readDeckAccess: (userId: number) => Promise<boolean>;
+  ensureUserDeckAccess: (userId: number) => Promise<boolean>;
   registerStart: (
     userId: number,
     deckId: DeckId,
@@ -177,7 +177,7 @@ function measureStartStep<T>(
 export function createWebhookHandler(
   {
     secret,
-    readDeckAccess,
+    ensureUserDeckAccess,
     registerStart,
     readResetVersion,
     resetCardProgress,
@@ -205,7 +205,7 @@ export function createWebhookHandler(
   const expectedSecret = encoder.encode(secret);
   const { length: expectedSecretLength } = expectedSecret;
   const readAvailableDeck = async (userId: number) =>
-    resolveDeck(await readDeckAccess(userId));
+    resolveDeck(await ensureUserDeckAccess(userId));
   const tryReadMenuState = (userId: number, deckId: DeckId) =>
     readMenuState(userId, deckId).catch(() => undefined);
   const handleFavoriteView = createFavoriteViewHandler({
@@ -434,7 +434,6 @@ export function createWebhookHandler(
 
   async function respondToCallback(
     event: MenuCallbackEvent,
-    deckId: DeckId,
     updateId: number,
   ): Promise<Response> {
     const {
@@ -446,9 +445,30 @@ export function createWebhookHandler(
       photoAction,
       photoFileId,
     } = event;
-    const resetAction = readResetAction(action);
     const isResetPrompt = messageId !== undefined &&
       messageText === resetPrompt;
+    const resetAction = isResetPrompt ? readResetAction(action) : undefined;
+    const parsedViewAction = readFavoriteViewAction(photoAction);
+    const isIncompleteActivation = parsedViewAction?.action === ACTIVATE &&
+      photoFileId === undefined;
+    const viewAction = isIncompleteActivation ? undefined : parsedViewAction;
+    const favorite = readFavoriteAction(photoAction);
+    const selection = readDrawCategory(action);
+    const categoryToRestart = readCategoryRestart(action);
+    const isMenuAction = action === BACK || action === ACTIVE_CARD ||
+      action === DRAW_FAVORITE || action === FAVORITES;
+    const isPhotoAction = messageId !== undefined &&
+      (viewAction !== undefined || favorite !== undefined);
+    const isSupported = isMenuAction || isPhotoAction ||
+      resetAction !== undefined || selection !== undefined ||
+      categoryToRestart !== undefined;
+    if (!isSupported) {
+      await answerCallback(queryId);
+      return respond(OK);
+    }
+
+    const deckId = await readAvailableDeck(userId).catch(() => undefined);
+    if (deckId === undefined) return respond(SERVICE_UNAVAILABLE);
     if (resetAction && isResetPrompt) {
       return await respondToReset(
         event,
@@ -458,15 +478,10 @@ export function createWebhookHandler(
         resetAction,
       );
     }
-    const viewAction = readFavoriteViewAction(photoAction);
     const isOpenFavorites = action === FAVORITES;
     const isValidFavoriteView = viewAction?.deckId === deckId &&
       messageId !== undefined;
     if (isValidFavoriteView && viewAction.action === ACTIVATE) {
-      if (photoFileId === undefined) {
-        await answerCallback(queryId);
-        return respond(OK);
-      }
       const { cardId, saveOrder } = viewAction;
       const result = await activateSavedFavorite({
         userId,
@@ -500,7 +515,6 @@ export function createWebhookHandler(
         return respond(status);
       });
     }
-    const favorite = readFavoriteAction(photoAction);
     const isCurrentFavorite = favorite?.deckId === deckId;
     if (isCurrentFavorite && messageId !== undefined) {
       return await respondToFavorite(event, messageId, updateId, favorite);
@@ -514,7 +528,6 @@ export function createWebhookHandler(
         canDeliver,
       }));
     }
-    const selection = readDrawCategory(action);
     if (selection !== undefined) {
       return await respondWithCard(
         event,
@@ -540,7 +553,6 @@ export function createWebhookHandler(
         },
       );
     }
-    const categoryToRestart = readCategoryRestart(action);
     if (categoryToRestart !== undefined) {
       return await respondToCategoryRestart(
         event,
@@ -591,9 +603,14 @@ export function createWebhookHandler(
     if (!event) return respond(OK);
 
     const { userId, type } = event;
+    if (type === CALLBACK_QUERY_UPDATE_TYPE) {
+      return await respondToCallback(event, updateId).catch(() =>
+        respond(BAD_GATEWAY)
+      );
+    }
     const { message } = update;
     const isMeasuredStart = edgeStartedAt !== undefined &&
-      type === MESSAGE_UPDATE_TYPE && event.command === START_COMMAND;
+      event.command === START_COMMAND;
     const timing = isMeasuredStart
       ? createStartTiming(
         proxyReceivedAt,
@@ -609,10 +626,7 @@ export function createWebhookHandler(
     ).catch(() => undefined);
     if (deckId === undefined) return finish(respond(SERVICE_UNAVAILABLE));
     try {
-      const response = type === MESSAGE_UPDATE_TYPE
-        ? await respondToMessage(event, deckId, updateId, timing)
-        : await respondToCallback(event, deckId, updateId);
-      return finish(response);
+      return finish(await respondToMessage(event, deckId, updateId, timing));
     } catch {
       return finish(respond(BAD_GATEWAY));
     }

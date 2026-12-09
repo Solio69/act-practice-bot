@@ -47,7 +47,7 @@ begin
     is_original := current_deck = 'original';
     other_deck := case when is_original then fixture.decks[1] else fixture.decks[2] end;
     update_base := case when is_original then 200 else 100 end;
-    insert into public.act_deck_access (telegram_user_id, use_original_deck)
+    insert into public.act_users (telegram_user_id, use_original_deck)
       values (fixture.actor_id, is_original), (fixture.other_id, is_original)
       on conflict (telegram_user_id) do update set use_original_deck = excluded.use_original_deck;
     set local role service_role;

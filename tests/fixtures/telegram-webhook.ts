@@ -693,6 +693,7 @@ const favoritePhotoSize = {
   width: 720,
   height: 1080,
 };
+const unusableFavoritePhoto = { ...favoritePhotoSize, file_id: "" };
 const favoriteThumbnail = {
   file_id: "synthetic-card-thumbnail",
   width: 90,
@@ -866,6 +867,17 @@ export const favoritePageCases = openFavoritesCases.map((openCase, index) => {
     activation(oldest.card),
     middlePage,
   );
+  const { callback_query: activationCallback } = activateMiddle;
+  const activationWithoutFile = {
+    ...activateMiddle,
+    callback_query: {
+      ...activationCallback,
+      message: {
+        ...activationCallback.message,
+        photo: [unusableFavoritePhoto],
+      },
+    },
+  };
   const activeFavorite = {
     ...next.photo,
     replyMarkup: {
@@ -941,6 +953,11 @@ export const favoritePageCases = openFavoritesCases.map((openCase, index) => {
       title: `назначает карту из избранного колоды ${deckId} без замены PNG`,
       update: activateMiddle,
       mismatched: mismatchedActivation,
+      withoutFile: activationWithoutFile,
+      acknowledgedWithoutFile: {
+        queryId: activationCallback.id,
+        text: undefined,
+      },
       notice: {
         queryId: activateMiddle.callback_query.id,
         text: favoriteActivationNotice,

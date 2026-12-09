@@ -64,8 +64,8 @@ begin
   end if;
   reset role;
 
-  insert into public.act_deck_access (telegram_user_id, use_original_deck)
-    values (fixture.actor_id, true);
+  update public.act_users set use_original_deck = true
+    where telegram_user_id = fixture.actor_id;
 
   set local role service_role;
   original_added := public.act_set_card_favorite(fixture.actor_id, fixture.original_deck, fixture.card_id, original_update, true);
@@ -78,7 +78,7 @@ begin
   end if;
   reset role;
 
-  update public.act_deck_access set use_original_deck = false
+  update public.act_users set use_original_deck = false
     where telegram_user_id = fixture.actor_id;
   set local role service_role;
   if public.act_set_card_favorite(fixture.actor_id, fixture.original_deck, fixture.card_id, original_update, false) is not null

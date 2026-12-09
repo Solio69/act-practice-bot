@@ -38,7 +38,7 @@ begin
   foreach current_deck in array fixture.decks loop
     other_deck := case when current_deck = fixture.decks[1] then fixture.decks[2] else fixture.decks[1] end;
     update_base := case when current_deck = 'original' then 200 else 100 end;
-    insert into public.act_deck_access (telegram_user_id, use_original_deck)
+    insert into public.act_users (telegram_user_id, use_original_deck)
       values (fixture.actor_id, current_deck = 'original'), (fixture.other_id, current_deck = 'original')
       on conflict (telegram_user_id) do update set use_original_deck = excluded.use_original_deck;
     set local role service_role;
@@ -100,7 +100,7 @@ begin
     end if;
 
     reset role;
-    update public.act_deck_access set use_original_deck = current_deck <> 'original'
+    update public.act_users set use_original_deck = current_deck <> 'original'
       where telegram_user_id = fixture.actor_id;
     set local role service_role;
     if public.act_draw_saved_favorite(fixture.actor_id, current_deck, update_base + multiple_click) is not null
@@ -110,7 +110,7 @@ begin
       raise exception 'Revoked access must suppress replay in both decks';
     end if;
     reset role;
-    update public.act_deck_access set use_original_deck = current_deck = 'original'
+    update public.act_users set use_original_deck = current_deck = 'original'
       where telegram_user_id = fixture.actor_id;
     set local role service_role;
 

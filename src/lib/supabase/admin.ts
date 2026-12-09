@@ -5,8 +5,8 @@ import { isBoolean } from "../validation.ts";
 import {
   DECK_ACCESS_READ_FAILED,
   DECK_ACTION,
+  ENSURE_USER_DECK_ACCESS_RPC,
   MENU_START_REGISTRATION_FAILED,
-  READ_DECK_ACCESS_RPC,
   SERVER_CLIENT_OPTIONS,
   SUPABASE_RPC_TIMEOUT_MS,
 } from "./constants.ts";
@@ -23,8 +23,8 @@ export function createMenuState(url: string, key: string) {
   const client = createClient(url, key, SERVER_CLIENT_OPTIONS);
 
   return {
-    async readDeckAccess(userId: number): Promise<boolean> {
-      const { data, error } = await client.rpc(READ_DECK_ACCESS_RPC, {
+    async ensureUserDeckAccess(userId: number): Promise<boolean> {
+      const { data, error } = await client.rpc(ENSURE_USER_DECK_ACCESS_RPC, {
         p_telegram_user_id: userId,
       }).abortSignal(AbortSignal.timeout(SUPABASE_RPC_TIMEOUT_MS));
       if (error !== null) throw new Error(DECK_ACCESS_READ_FAILED);

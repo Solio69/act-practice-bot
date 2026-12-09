@@ -25,7 +25,10 @@ const {
   reset,
   delivery,
 } = issuanceAdapterCase;
-const { readDeckAccess, registerStart } = createMenuState(apiUrl, serviceKey);
+const { ensureUserDeckAccess, registerStart } = createMenuState(
+  apiUrl,
+  serviceKey,
+);
 const {
   readMenuState,
   readActiveCard,
@@ -76,13 +79,13 @@ async function assertRpc<T>(
   return result;
 }
 
-Deno.test("адаптер читает настройку колоды только по Telegram ID и различает true и false", async () => {
+Deno.test("адаптер регистрирует пользователя по Telegram ID и возвращает доступ к колоде", async () => {
   const { request, outcomes } = access;
   for (const response of outcomes) {
     const result = await assertRpc(
       request,
       response,
-      () => readDeckAccess(userId),
+      () => ensureUserDeckAccess(userId),
     );
     assert.equal(result, response);
   }
@@ -196,7 +199,7 @@ Deno.test("адаптер доступа отклоняет ошибку RPC и 
     rejection,
   } = access;
   const checkedRead = () =>
-    assert.rejects(() => readDeckAccess(userId), rejection);
+    assert.rejects(() => ensureUserDeckAccess(userId), rejection);
   for (const response of invalidResponses) {
     await assertRpc(request, response, checkedRead);
   }

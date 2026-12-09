@@ -58,5 +58,5 @@ Spec Kit. Перед правкой кода прочитай [конститу�
 `fix: 001-example-feature`. Pull request и выпуск выполняет пользователь.
 
 <!-- SPECKIT START -->
-Текущий план фичи [Подписи кнопок избранного](specs/023-favorite-button-labels/plan.md).
+Текущий план фичи [Таблица пользователей ACT](specs/024-act-users/plan.md).
 <!-- SPECKIT END -->
