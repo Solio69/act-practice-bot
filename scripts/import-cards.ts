@@ -1,25 +1,41 @@
 import { createCatalogPublisher } from "../src/lib/supabase/queries/catalog.ts";
-import { DECK_ID } from "../src/types/deck.ts";
+import { DECK_ID, type DeckId } from "../src/types/deck.ts";
 import { publishCardCatalog, readCardCatalog } from "./card-catalog.ts";
 import { createCardSourceFiles } from "./card-source-files.ts";
 import {
   IMPORT_CARDS_COPY,
+  IMPORT_DECK_OPTION,
   IMPORT_FAILURE_EXIT_CODE,
 } from "./import-cards.constants.ts";
 import { withLocalSupabase } from "./local-supabase.ts";
 
 const { ORIGINAL, TEST } = DECK_ID;
-const { completed, unexpectedFailure, usage } = IMPORT_CARDS_COPY;
+const { completed, completedDeck, unexpectedFailure, usage } =
+  IMPORT_CARDS_COPY;
+
+export function readCardImportArgs(
+  [projectRoot, option, deckId, extraArgument]: readonly string[],
+): { projectRoot: string; deckId?: DeckId } {
+  if (!projectRoot) throw new Error(usage);
+  if (option === undefined) return { projectRoot };
+  const isKnownDeck = deckId === ORIGINAL || deckId === TEST;
+  const isValidSelection = option === IMPORT_DECK_OPTION && isKnownDeck &&
+    extraArgument === undefined;
+  if (!isValidSelection) throw new Error(usage);
+  return { projectRoot, deckId };
+}
 
 async function main(): Promise<void> {
-  const [projectRoot, extraArgument] = Deno.args;
-  if (!projectRoot || extraArgument !== undefined) throw new Error(usage);
-
+  const { projectRoot, deckId } = readCardImportArgs(Deno.args);
   const files = await createCardSourceFiles(projectRoot);
-  const cards = await readCardCatalog(projectRoot, files);
+  const cards = await readCardCatalog(projectRoot, files, deckId);
   await withLocalSupabase(({ apiUrl, key, request }) =>
     publishCardCatalog(cards, createCatalogPublisher(apiUrl, key, request))
   );
+  if (deckId !== undefined) {
+    console.log(completedDeck(deckId, cards.length));
+    return;
+  }
   const originalCount =
     cards.filter(({ entry }) => entry.deck_id === ORIGINAL).length;
   const testCount = cards.filter(({ entry }) => entry.deck_id === TEST).length;

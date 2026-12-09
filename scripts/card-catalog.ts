@@ -163,7 +163,9 @@ async function readDeck(
 export async function readCardCatalog(
   projectRoot: string,
   files: CardSourceFiles,
+  deckId?: DeckId,
 ): Promise<CardImport[]> {
+  if (deckId !== undefined) return await readDeck(projectRoot, deckId, files);
   const collections = await Promise.all(
     decks.map((deckId) => readDeck(projectRoot, deckId, files)),
   );

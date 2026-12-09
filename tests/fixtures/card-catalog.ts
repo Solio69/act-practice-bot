@@ -112,6 +112,39 @@ export const catalogExpected = {
   total: 79,
 };
 
+export const testOnlyCatalog = {
+  deckId: "test",
+  source: {
+    canvases: new Map([[testCanvas, canvasContents(cardNodes.test)]]),
+    images,
+  },
+  cards: cardImports.filter(({ entry }) => entry.deck_id === "test"),
+} as const;
+
+const deckArgument = "--deck";
+const unknownDeck = "other";
+export const cardImportArguments = {
+  accepted: [
+    { args: [projectRoot], selection: { projectRoot } },
+    {
+      args: [projectRoot, deckArgument, "test"],
+      selection: { projectRoot, deckId: "test" },
+    },
+    {
+      args: [projectRoot, deckArgument, "original"],
+      selection: { projectRoot, deckId: "original" },
+    },
+  ],
+  rejected: [
+    [],
+    [projectRoot, unknownDeck],
+    [projectRoot, deckArgument],
+    [projectRoot, deckArgument, unknownDeck],
+    [projectRoot, deckArgument, "test", unknownDeck],
+  ],
+  error: /npm run cards:import/u,
+} as const;
+
 const firstTestPath = [...images.keys()].find((path) =>
   path.startsWith(join(projectRoot, decks.test.folder))
 )!;

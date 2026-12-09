@@ -10,12 +10,14 @@ import {
   publishCardCatalog,
   readCardCatalog,
 } from "../../scripts/card-catalog.ts";
+import { readCardImportArgs } from "../../scripts/import-cards.ts";
 import {
   getLocalCatalogApiOrigin,
   hasCatalogEntries,
 } from "../../src/lib/supabase/queries/catalog.ts";
 import type { CardCatalogEntry } from "../../src/types/card-catalog.ts";
 import {
+  cardImportArguments,
   catalogApiUrls,
   catalogExpected,
   catalogFailures,
@@ -25,6 +27,7 @@ import {
   projectRoot,
   publicationOperation,
   roundedCardSource,
+  testOnlyCatalog,
   updatedPngSource,
 } from "../fixtures/card-catalog.ts";
 
@@ -174,6 +177,30 @@ Deno.test("импорт дважды публикует полный катал�
   for (const { entries, verified } of publications) {
     assert.deepEqual(entries, expectedEntries);
     assert.deepEqual(verified, expectedPaths);
+  }
+});
+
+Deno.test("импорт тестовой колоды читает её без Canvas оригинала и публикует только её карты", async () => {
+  const { deckId, source, cards: expected } = testOnlyCatalog;
+  const cards = await readCardCatalog(projectRoot, sourceFiles(source), deckId);
+  const { publisher, objects, publications } = publisherFixture();
+  await publishCardCatalog(cards, publisher);
+  const expectedEntries = expected.map(({ entry }) => entry);
+  const expectedPaths = expectedEntries.map(({ storage_path }) => storage_path);
+  assert.deepEqual([...objects.keys()], expectedPaths);
+  assert.deepEqual(publications, [{
+    entries: expectedEntries,
+    verified: new Set(expectedPaths),
+  }]);
+});
+
+Deno.test("выбор колоды сохраняет прежний вызов и отклоняет неполные или неизвестные аргументы", () => {
+  const { accepted, rejected, error } = cardImportArguments;
+  for (const { args, selection } of accepted) {
+    assert.deepEqual(readCardImportArgs(args), selection);
+  }
+  for (const args of rejected) {
+    assert.throws(() => readCardImportArgs(args), error);
   }
 });
 
