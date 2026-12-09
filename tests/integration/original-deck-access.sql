@@ -27,7 +27,7 @@ begin
     raise exception 'An unlisted Telegram account must receive only the test deck';
   end if;
 
-  insert into public.act_deck_access (telegram_user_id, use_original_deck)
+  insert into public.act_users (telegram_user_id, use_original_deck)
     values (test_case.disabled_id, false);
   if public.act_read_deck_access(test_case.disabled_id) is distinct from false
     or public.act_apply_deck_action(test_case.disabled_id, test_case.original,
@@ -42,8 +42,8 @@ begin
     raise exception 'A default test draw must apply once to the test stock';
   end if;
 
-  insert into public.act_deck_access (telegram_user_id, use_original_deck)
-    values (test_case.actor_id, true);
+  update public.act_users set use_original_deck = true
+    where telegram_user_id = test_case.actor_id;
   if public.act_read_deck_access(test_case.actor_id) is distinct from true
     or public.act_apply_deck_action(test_case.actor_id, test_case.original,
       test_draw_event, draw_action, test_case.category, null) is not null
@@ -79,7 +79,7 @@ begin
   end if;
 
   reset_version := public.act_read_card_reset_version(test_case.actor_id, test_case.original);
-  update public.act_deck_access set use_original_deck = false where telegram_user_id = test_case.actor_id;
+  update public.act_users set use_original_deck = false where telegram_user_id = test_case.actor_id;
   if public.act_apply_deck_action(test_case.actor_id, test_case.test,
       original_restart_event, restart_action, test_case.category, null) is not null
     or public.act_apply_deck_action(test_case.actor_id, test_case.original,
@@ -129,7 +129,7 @@ begin
   perform public.act_restart_category(test_case.legacy_id, test_case.test, legacy_restart_event, test_case.category);
   perform public.act_reset_card_progress(test_case.legacy_id, test_case.test, legacy_reset_event, null);
   perform public.act_register_menu_start(test_case.legacy_id, test_case.test, legacy_start_event);
-  insert into public.act_deck_access (telegram_user_id, use_original_deck)
+  insert into public.act_users (telegram_user_id, use_original_deck)
     values (test_case.legacy_id, true);
   if public.act_apply_deck_action(test_case.legacy_id, test_case.original,
       legacy_draw_event, draw_action, test_case.category, null) is not null
@@ -144,13 +144,13 @@ begin
     raise exception 'Historical receipts and first starts must also suppress replay on the opposite deck';
   end if;
 
-  delete from public.act_deck_access where telegram_user_id = test_case.legacy_id;
+  delete from public.act_users where telegram_user_id = test_case.legacy_id;
   if public.act_read_deck_access(test_case.legacy_id) is distinct from false then
     raise exception 'Deleting a flag must restore the default test deck';
   end if;
 
   begin
-    update public.act_deck_access set telegram_user_id = test_case.absent_id
+    update public.act_users set telegram_user_id = test_case.absent_id
     where telegram_user_id = test_case.actor_id;
     raise exception 'Updating an access row must not move it to a new Telegram account';
   exception when invalid_parameter_value then
@@ -161,7 +161,7 @@ $$;
 
 do $$
 declare
-  access_table constant regclass := 'public.act_deck_access';
+  access_table constant regclass := 'public.act_users';
   receipt_table constant regclass := 'public.act_deck_action_receipts';
   client_roles constant name[] := array['anon', 'authenticated']::name[];
   service_user constant name := 'service_role';

@@ -458,7 +458,7 @@ function setup(
     return Promise.resolve(currentStartVersion ?? currentResetEpoch);
   };
   const resetDependencies = {
-    readDeckAccess: (userId: number) => {
+    ensureUserDeckAccess: (userId: number) => {
       accessReads.push(userId);
       return isDeckAccessAvailable
         ? Promise.resolve(originalReaders.has(userId))
@@ -709,6 +709,19 @@ for (const { config, menu, next, activation } of favoritePageCases) {
     assert.deepEqual(before, after);
   });
 }
+
+Deno.test("назначение без пригодного файла подтверждается без регистрации пользователя", async () => {
+  const [{ config, activation: { withoutFile, acknowledgedWithoutFile } }] =
+    favoritePageCases;
+  const { handle, accessReads, favoriteActivations, callbackAnswers } = setup({
+    ...config,
+    isDeckAccessAvailable: false,
+  });
+  assert.equal((await handle(post(withoutFile))).status, ok);
+  assert.deepEqual(accessReads, []);
+  assert.deepEqual(favoriteActivations, []);
+  assert.deepEqual(callbackAnswers, [acknowledgedWithoutFile]);
+});
 
 Deno.test("повтор назначения после отказа Telegram восстанавливает кнопки под тем же фото", async () => {
   const [
@@ -1521,12 +1534,20 @@ for (const { title, config, update, draw, card, photo } of drawCases) {
   });
 }
 
-Deno.test("пустой выбор и старая кнопка только подтверждают нажатие", async () => {
-  const { handle, callbackAnswers, draws, imageReads, messages, photos } =
-    setup(emptyDraw);
+Deno.test("пустой выбор и неподдерживаемая кнопка подтверждают нажатие, а доступ читается только для выбора", async () => {
+  const {
+    handle,
+    accessReads,
+    callbackAnswers,
+    draws,
+    imageReads,
+    messages,
+    photos,
+  } = setup(emptyDraw);
   assert.equal((await handle(post(sampleDraw.update))).status, ok);
   assert.equal((await handle(post(stale))).status, ok);
   assert.deepEqual(callbackAnswers, [acknowledged, acknowledged]);
+  assert.deepEqual(accessReads, [sampleDraw.draw.userId]);
   assert.deepEqual(draws, [sampleDraw.draw]);
   assert.deepEqual(imageReads, []);
   assert.deepEqual(messages, []);

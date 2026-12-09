@@ -66,10 +66,11 @@ export const CARD_SOURCES = {
 } as const;
 
 export const IMPORT_FAILURE_EXIT_CODE = 1;
+export const IMPORT_DECK_OPTION = "--deck";
 export const IMPORT_CARDS_COPY = {
   invalidPngStructure: "Неверная структура PNG карты.",
   usage:
-    'Использование: npm run cards:import -- "путь к папке проекта ACT в Obsidian"',
+    `Использование: npm run cards:import -- "путь к папке проекта ACT в Obsidian" [${IMPORT_DECK_OPTION} test|original]`,
   invalidProjectRoot: "Не удалось открыть папку проекта ACT в Obsidian.",
   invalidSourcePath: "Источник находится за пределами папки проекта ACT.",
   invalidCanvas: (deck: string) =>
@@ -85,4 +86,6 @@ export const IMPORT_CARDS_COPY = {
   unexpectedFailure: "Импорт карт завершился с ошибкой.",
   completed: (original: number, test: number) =>
     `Импорт завершён. Оригинальная колода: ${original} карт. Тестовая колода: ${test} карт.`,
+  completedDeck: (deck: string, count: number) =>
+    `Импорт колоды ${deck} завершён. Загружено карт: ${count}.`,
 } as const;

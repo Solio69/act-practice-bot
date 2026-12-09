@@ -32,7 +32,7 @@ begin
     deck_id := fixture.decks[scope_index];
     is_original := deck_id = 'original';
     update_base := scope_index * 100;
-    insert into public.act_deck_access (telegram_user_id, use_original_deck)
+    insert into public.act_users (telegram_user_id, use_original_deck)
       values (fixture.actor_id, is_original), (fixture.other_id, is_original)
       on conflict (telegram_user_id) do update set use_original_deck = excluded.use_original_deck;
     set local role service_role;
@@ -46,7 +46,7 @@ begin
     other_deck := fixture.decks[cardinality(fixture.decks) + 1 - scope_index];
     is_original := deck_id = 'original';
     update_base := scope_index * 100;
-    update public.act_deck_access set use_original_deck = is_original
+    update public.act_users set use_original_deck = is_original
       where telegram_user_id in (fixture.actor_id, fixture.other_id);
     set local role service_role;
 

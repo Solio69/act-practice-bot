@@ -1,5 +1,5 @@
 export const APPLY_DECK_ACTION_RPC = "act_apply_deck_action";
-export const READ_DECK_ACCESS_RPC = "act_read_deck_access";
+export const ENSURE_USER_DECK_ACCESS_RPC = "act_ensure_user_deck_access";
 export const SUPABASE_RPC_TIMEOUT_MS = 5_000;
 export const DECK_ACTION = {
   START: "start",

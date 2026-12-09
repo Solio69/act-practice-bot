@@ -58,5 +58,5 @@ Spec Kit. Перед правкой кода прочитай [конститу�
 `fix: 001-example-feature`. Pull request и выпуск выполняет пользователь.
 
 <!-- SPECKIT START -->
-Текущий план фичи [Подписи кнопок избранного](specs/023-favorite-button-labels/plan.md).
+Текущий план фичи [Макет тестовых карт](specs/025-test-card-layout/plan.md).
 <!-- SPECKIT END -->

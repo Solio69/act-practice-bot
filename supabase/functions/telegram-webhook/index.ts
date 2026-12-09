@@ -19,7 +19,7 @@ function requiredEnv(name: string): string {
 
 const supabaseUrl = requiredEnv(URL);
 const supabaseKey = requiredEnv(SERVICE_ROLE_KEY);
-const { registerStart, readDeckAccess } = createMenuState(
+const { registerStart, ensureUserDeckAccess } = createMenuState(
   supabaseUrl,
   supabaseKey,
 );
@@ -59,7 +59,7 @@ const {
 
 Deno.serve(createWebhookHandler({
   secret: requiredEnv(WEBHOOK_SECRET),
-  readDeckAccess,
+  ensureUserDeckAccess,
   registerStart,
   readResetVersion,
   resetCardProgress,
