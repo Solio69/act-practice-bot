@@ -58,5 +58,5 @@ Spec Kit. Перед правкой кода прочитай [конститу�
 `fix: 001-example-feature`. Pull request и выпуск выполняет пользователь.
 
 <!-- SPECKIT START -->
-Текущий план фичи [Макет тестовых карт](specs/025-test-card-layout/plan.md).
+Текущий план фичи [Читаемость оригинальных карт](specs/026-original-card-readability/plan.md).
 <!-- SPECKIT END -->
